@@ -66,10 +66,13 @@ struct SpeedTestView: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Test engine", selection: $model.engine) {
+            Picker("Test engine", selection: Binding(
+                get: { model.engine },
+                set: { new in if new != model.engine { model.selectEngine(new) } }
+            )) {
                 ForEach(TestEngine.allCases) { e in Text(e.shortTitle).tag(e) }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 148).disabled(model.running)
+            .pickerStyle(.segmented).labelsHidden().frame(width: 148)
             .help("Press Tab to switch engine")
             Button { showEngineInfo.toggle() } label: { Image(systemName: "info.circle").font(.system(size: 15)) }
                 .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("About the test engines")

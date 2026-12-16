@@ -186,13 +186,18 @@ final class SpeedTestModel {
         }
     }
 
-    func switchEngine() {
+    func selectEngine(_ e: TestEngine) {
+        guard e != engine else { return }
         let wasRunning = running
         if wasRunning { stop() }
-        engine = engine == .apple ? .ookla : .apple
+        engine = e
         clear()
         preferences.set(engine.rawValue, forKey: "engine")
         if wasRunning { start() }
+    }
+
+    func switchEngine() {
+        selectEngine(engine == .apple ? .ookla : .apple)
     }
 
     func stop(timedOut: Bool = false) {
