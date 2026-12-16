@@ -24,6 +24,17 @@ struct ConnectionTests {
         let timeout = ConnectionDiagnostics.run("/bin/sleep", ["2"], timeout: 0.1)
         check(timeout.timedOut, "bounded process timeout")
 
+        // Keyboard row selection moves without wrapping and starts at either end.
+        check(ConnectionSelection.next(nil, count: 6, down: true) == 0, "first Down selects first row")
+        check(ConnectionSelection.next(nil, count: 6, down: false) == 5, "first Up selects last row")
+        check(ConnectionSelection.next(0, count: 6, down: true) == 1, "Down advances one row")
+        check(ConnectionSelection.next(5, count: 6, down: true) == 5, "Down clamps at last row")
+        check(ConnectionSelection.next(5, count: 6, down: false) == 4, "Up moves back one row")
+        check(ConnectionSelection.next(0, count: 6, down: false) == 0, "Up clamps at first row")
+        check(ConnectionSelection.next(nil, count: 0, down: true) == nil, "no rows means no selection on Down")
+        check(ConnectionSelection.next(nil, count: 0, down: false) == nil, "no rows means no selection on Up")
+        check(ConnectionSelection.next(0, count: 0, down: true) == nil, "no rows clears stale selection")
+
         // Copy shortcuts operate on plain snapshots.
         let v6 = ConnectionAddress(address: "2001:db8::10", interface: "en0", isIPv6: true)
         let v4 = ConnectionAddress(address: "192.0.2.10", interface: "en0", isIPv6: false)

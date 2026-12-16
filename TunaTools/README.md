@@ -15,9 +15,11 @@ Requires macOS 26, Tuna 0.118+, and TunaKit 1.25+. It does not install a helper,
 modify firewall settings, or require administrator access.
 
 **connection** is keyboard-first: **1** copies Public IP, **2** Local IP,
-**3** Gateway, and **4** Interface; **C** or **⌘C** copies the full report and
-**R** or **⌘R** refreshes. Every summary card and check row also has a copy
-button, with a short confirmation toast. **Escape** closes the window.
+**3** Gateway, and **4** Interface; **↑**/**↓** select a check row and **Return**
+(or keypad Enter) copies it; **⌘C** copies the full report and **R** or **⌘R**
+refreshes. Every summary card and check row also has a copy button; a centered
+Liquid Glass confirmation popup reports each copy or unavailable value.
+**Escape** closes the window.
 
 **ports** can stop only verified, user-owned development processes: common
 interpreters (including framework-hosted Python from Xcode, python.org, and
