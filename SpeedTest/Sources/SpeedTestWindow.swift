@@ -77,7 +77,7 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
             }
             if event.keyCode == 48,
                event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty,
-               event.window === self.window, NSApp.keyWindow === self.window,
+               event.window === self.window || NSApp.keyWindow === self.window,
                self.window.attachedSheet == nil,
                !(self.window.firstResponder is NSTextView),
                !(self.window.firstResponder is NSTextField) {
