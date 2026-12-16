@@ -144,6 +144,86 @@ public enum ConnectionDiagnostics {
     public static func dns() -> Bool { let r = run("/usr/bin/dig", ["+time=2", "+tries=1", "example.com"], timeout: 3); return parseDNS(r.output) }
 }
 
+// MARK: - Copy logic
+
+public struct ConnectionSnapshot: Sendable, Equatable {
+    public var publicIP: String?
+    public var interfaces: [ConnectionInterfaceInfo]
+    public var gateway: String?
+    public var routeInterface: String?
+    public init(publicIP: String? = nil, interfaces: [ConnectionInterfaceInfo] = [], gateway: String? = nil, routeInterface: String? = nil) {
+        self.publicIP = publicIP
+        self.interfaces = interfaces
+        self.gateway = gateway
+        self.routeInterface = routeInterface
+    }
+    public var activeInterfaceName: String? {
+        if let routeInterface = ConnectionCopy.clean(routeInterface) { return routeInterface }
+        return interfaces.first?.name
+    }
+    public var localIP: String? {
+        guard let name = activeInterfaceName,
+              let info = interfaces.first(where: { $0.name == name }) else { return nil }
+        let address = info.addresses.first(where: { !$0.isIPv6 }) ?? info.addresses.first
+        return ConnectionCopy.clean(address?.address)
+    }
+}
+
+public enum ConnectionCopy {
+    public static func label(for key: Character) -> String? {
+        switch key {
+        case "1": return "Public IP"
+        case "2": return "Local IP"
+        case "3": return "Gateway"
+        case "4": return "Interface"
+        default: return nil
+        }
+    }
+
+    public static func value(for key: Character, snapshot: ConnectionSnapshot) -> (label: String, value: String)? {
+        guard let label = label(for: key) else { return nil }
+        let raw: String?
+        switch key {
+        case "1": raw = snapshot.publicIP
+        case "2": raw = snapshot.localIP
+        case "3": raw = snapshot.gateway
+        case "4": raw = snapshot.activeInterfaceName
+        default: raw = nil
+        }
+        guard let value = clean(raw) else { return nil }
+        return (label, value)
+    }
+
+    public static func copiedToast(for item: (label: String, value: String)) -> String {
+        "Copied \(lowercaseFirst(item.label)) · \(item.value)"
+    }
+
+    public static func unavailableToast(for key: Character) -> String? {
+        label(for: key).map { "\($0) not available yet" }
+    }
+
+    public static func rowValue(for check: ConnectionCheck, result: ConnectionCheckResult) -> String? {
+        guard result.status != .running, result.status != .idle, let detail = clean(result.detail) else { return nil }
+        return "\(check.rawValue): \(detail)"
+    }
+
+    public static func rowToast(for check: ConnectionCheck, result: ConnectionCheckResult) -> String? {
+        guard result.status != .running, result.status != .idle, let detail = clean(result.detail) else { return nil }
+        return "Copied \(lowercaseFirst(check.rawValue)) · \(detail)"
+    }
+
+    private static func lowercaseFirst(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
+    static func clean(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, trimmed != "—" else { return nil }
+        return trimmed
+    }
+}
+
 // MARK: - Model
 
 @MainActor @Observable public final class ConnectionModel {
@@ -153,6 +233,10 @@ public enum ConnectionDiagnostics {
     public var gateway: String?
     public var routeInterface: String?
     public var copied = false
+    public var copiedTarget: String?
+    public var toast: String?
+    private var toastTask: Task<Void, Never>?
+    private var copyFeedbackTask: Task<Void, Never>?
     /// Test/host injection point; production uses the HTTPS provider below.
     public var publicIPProvider: (@Sendable () async throws -> String)?
     private var generation = 0
@@ -183,7 +267,62 @@ public enum ConnectionDiagnostics {
         } catch { guard accept(t) else { return }; finish(.publicIP, .failure, "Unavailable (api.ipify.org): \(error.localizedDescription)", t) } }
     private func runDNS(_ t: Int) async { let ok = await Task.detached { ConnectionDiagnostics.dns() }.value; finish(.dns, ok ? .success : .failure, ok ? "example.com resolved using system DNS" : "No DNS answer (or resolver unavailable)", t) }
     private func runPings(_ t: Int) async { let route = await Task.detached { ConnectionDiagnostics.route() }.value; if let gw = route.gateway { let r = await Task.detached { ConnectionDiagnostics.ping(gw) }.value; let p = ConnectionDiagnostics.parsePing(r.0); finish(.gateway, p.received > 0 ? .success : .failure, p.received > 0 ? "\(p.averageMS.map { String(format: "%.1f ms", $0) } ?? "reachable") · \(ConnectionDiagnostics.formatLoss(sent: p.sent, received: p.received))" : "Gateway did not reply", t) } else { finish(.gateway, .failure, "No default route to test", t) }; guard accept(t) else { return }; let interfaces = await Task.detached { ConnectionDiagnostics.inspectInterfaces() }.value; guard interfaces.flatMap(\.addresses).contains(where: { !$0.isIPv6 }) else { finish(.internet, .failure, "IPv4-only probe unavailable on an IPv6-only interface", t); return }; let r = await Task.detached { ConnectionDiagnostics.ping("1.1.1.1") }.value; let p = ConnectionDiagnostics.parsePing(r.0); finish(.internet, p.received > 0 ? .success : .failure, p.received > 0 ? "\(p.averageMS.map { String(format: "%.1f ms", $0) } ?? "reachable") · \(ConnectionDiagnostics.formatLoss(sent: p.sent, received: p.received))" : "1.1.1.1 did not reply", t) }
-    public func copyResults() { let lines = ConnectionCheck.allCases.map { "\($0.rawValue): \(checks[$0]?.detail ?? "")" }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string); copied = true; Task { try? await Task.sleep(for: .seconds(1)); copied = false } }
+    public var snapshot: ConnectionSnapshot { ConnectionSnapshot(publicIP: publicIP, interfaces: interfaces, gateway: gateway, routeInterface: routeInterface) }
+
+    public func copyResults() {
+        let lines = ConnectionCheck.allCases.map { "\($0.rawValue): \(checks[$0]?.detail ?? "")" }
+        writePasteboard(lines.joined(separator: "\n"))
+        copied = true
+        markCopied("report")
+        showToast("Copied full report")
+        Task { [weak self] in try? await Task.sleep(for: .milliseconds(1200)); self?.copied = false }
+    }
+
+    public func copySummary(_ key: Character) {
+        if let item = ConnectionCopy.value(for: key, snapshot: snapshot) {
+            writePasteboard(item.value)
+            markCopied("summary-\(key)")
+            showToast(ConnectionCopy.copiedToast(for: item))
+        } else if let message = ConnectionCopy.unavailableToast(for: key) {
+            showToast(message)
+        }
+    }
+
+    public func copyRow(_ check: ConnectionCheck) {
+        let result = checks[check] ?? ConnectionCheckResult()
+        if let text = ConnectionCopy.rowValue(for: check, result: result) {
+            writePasteboard(text)
+            markCopied("row-\(check.rawValue)")
+            showToast(ConnectionCopy.rowToast(for: check, result: result) ?? "Copied \(check.rawValue)")
+        } else {
+            showToast("\(check.rawValue) not available yet")
+        }
+    }
+
+    private func writePasteboard(_ string: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(string, forType: .string)
+    }
+
+    private func markCopied(_ target: String) {
+        copiedTarget = target
+        copyFeedbackTask?.cancel()
+        copyFeedbackTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            if self?.copiedTarget == target { self?.copiedTarget = nil }
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
 }
 
 // MARK: - Window and view
@@ -193,7 +332,48 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
 @MainActor public final class ConnectionWindow: NSObject, NSWindowDelegate {
     private static var current: ConnectionWindow?; private let window: NSWindow; private let model = ConnectionModel(); private var escapeMonitor: Any?
     public static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.start() } }
-    private override init() { let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 680), styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false); window = panel; super.init(); panel.title = "connection"; panel.titleVisibility = .hidden; panel.titlebarAppearsTransparent = true; panel.hidesOnDeactivate = false; panel.isOpaque = false; panel.backgroundColor = .clear; panel.isReleasedWhenClosed = false; panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]; panel.delegate = self; for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(b)?.isHidden = true }; escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in guard let self, e.keyCode == 53, e.window === self.window else { return e }; self.window.performClose(nil); return nil }; if #available(macOS 26.0, *) { panel.contentViewController = NSHostingController(rootView: ConnectionView(model: model)) }; panel.center() }
+    private override init() {
+        let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 660), styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+        window = panel
+        super.init()
+        panel.title = "connection"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.delegate = self
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(b)?.isHidden = true }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, e.window === self.window, self.window.isKeyWindow else { return e }
+            if e.keyCode == 53 { self.window.performClose(nil); return nil }
+            let flags = e.modifierFlags.intersection([.shift, .option, .control, .command])
+            guard flags.isEmpty || flags == .command else { return e }
+            guard let raw = e.charactersIgnoringModifiers?.lowercased(), let key = raw.first else { return e }
+            switch key {
+            case "1", "2", "3", "4":
+                self.model.copySummary(key)
+                return nil
+            case "c":
+                self.model.copyResults()
+                return nil
+            case "r":
+                guard !self.model.checks.values.contains(where: { $0.status == .running }) else { return nil }
+                self.model.start()
+                return nil
+            default:
+                return e
+            }
+        }
+        if #available(macOS 26.0, *) {
+            let hosting = NSHostingController(rootView: ConnectionView(model: model).ignoresSafeArea(.container, edges: .top))
+            panel.contentViewController = hosting
+            panel.setContentSize(NSSize(width: 640, height: max(560, hosting.view.fittingSize.height)))
+        }
+        panel.center()
+    }
     private func place(on screen: NSScreen?) { if let screen { let r = screen.visibleFrame; window.setFrameOrigin(NSPoint(x: r.midX - window.frame.width / 2, y: r.midY - window.frame.height / 2)) } }
     private func front() { NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless() }
     public func windowWillClose(_ notification: Notification) { model.cancel(); if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
@@ -202,11 +382,209 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
 @available(macOS 26.0, *)
 public struct ConnectionView: View {
     @Bindable var model: ConnectionModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let publicTint = Color.indigo
+    private let localTint = Color.cyan
+    private let gatewayTint = Color.purple
+    private let interfaceTint = Color.teal
+
     public init(model: ConnectionModel) { self.model = model }
-    public var body: some View { GlassEffectContainer(spacing: 14) { ScrollView { VStack(alignment: .leading, spacing: 18) { header; summary; ForEach(ConnectionCheck.allCases, id: \.self) { check in row(check) }; footer }.padding(26) }.background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28)).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28)) }.padding(12).frame(width: 620).ignoresSafeArea(.container, edges: .top) }
-    private var header: some View { HStack { VStack(alignment: .leading, spacing: 4) { Text("connection").font(.system(size: 25, weight: .semibold, design: .rounded)); Text("A focused snapshot of this Mac’s network path.").font(.callout).foregroundStyle(.secondary) }; Spacer(); Button { model.start() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.checks.values.contains { $0.status == .running }) } }
-    private var summary: some View { HStack(spacing: 12) { summaryItem("Active interface", model.routeInterface ?? model.interfaces.first?.name ?? "—", "network"); summaryItem("Public IP", model.publicIP ?? "—", "globe"); summaryItem("Gateway", model.gateway ?? "—", "arrow.triangle.branch") }.padding(14).background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18)) }
-    private func summaryItem(_ title: String, _ value: String, _ icon: String) -> some View { VStack(alignment: .leading, spacing: 6) { Label(title, systemImage: icon).font(.caption).foregroundStyle(.secondary); Text(value).font(.system(size: 14, weight: .medium, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity, alignment: .leading) }
-    private func row(_ check: ConnectionCheck) -> some View { let r = model.checks[check] ?? ConnectionCheckResult(); return HStack(spacing: 12) { Image(systemName: r.status == .running ? "progress.indicator" : r.status == .success ? "checkmark.circle.fill" : r.status == .failure ? "exclamationmark.triangle.fill" : "circle").foregroundStyle(r.status == .success ? .green : r.status == .failure ? .orange : .secondary); VStack(alignment: .leading, spacing: 3) { Text(check.rawValue).font(.subheadline.weight(.medium)); Text(r.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }; Spacer(); if r.status == .running { ProgressView().controlSize(.small) }; if let date = r.timestamp { Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary) } }.padding(.vertical, 3) }
-    private var footer: some View { HStack { Text("Public IP uses HTTPS via api.ipify.org. Ping tests use at most 3 packets; no network settings are changed.").font(.caption2).foregroundStyle(.tertiary); Spacer(); Button { model.copyResults() } label: { Image(systemName: model.copied ? "checkmark" : "doc.on.doc") }.buttonStyle(.glass).help("Copy results") }.padding(.top, 3) }
+    private var snapshot: ConnectionSnapshot { model.snapshot }
+
+    public var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                summary
+                VStack(spacing: 8) {
+                    ForEach(ConnectionCheck.allCases, id: \.self) { check in row(check) }
+                }
+                footer
+            }
+            .padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
+            .background {
+                RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.78))
+            }
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
+            .overlay(alignment: .bottom) {
+                if let toast = model.toast { toastView(toast).padding(.bottom, 14) }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.toast)
+        }
+        .padding(12)
+        .frame(width: 640)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("connection").font(.system(size: 24, weight: .semibold, design: .rounded))
+                Text("A focused snapshot of this Mac’s network path.").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                keycap("R")
+                Button { model.start() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.glass)
+                    .disabled(model.checks.values.contains { $0.status == .running })
+                    .help("Refresh (R or ⌘R)")
+                    .accessibilityLabel("Refresh")
+            }
+        }
+    }
+
+    private var summary: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            summaryCard(key: "1", title: "Public IP", icon: "globe", tint: publicTint)
+            summaryCard(key: "2", title: "Local IP", icon: "desktopcomputer", tint: localTint)
+            summaryCard(key: "3", title: "Gateway", icon: "arrow.triangle.branch", tint: gatewayTint)
+            summaryCard(key: "4", title: "Interface", icon: "network", tint: interfaceTint)
+        }
+    }
+
+    private func summaryCard(key: Character, title: String, icon: String, tint: Color) -> some View {
+        let value = ConnectionCopy.value(for: key, snapshot: snapshot)?.value
+        let available = value != nil
+        let isCopied = model.copiedTarget == "summary-\(key)"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.16)).frame(width: 24, height: 24)
+                    Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+                }
+                Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                keycap(String(key))
+                Button { model.copySummary(key) } label: {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc").frame(width: 14, height: 14)
+                }
+                .buttonStyle(.glass).controlSize(.small)
+                .help("Copy \(title)")
+                .accessibilityLabel("Copy \(title)")
+            }
+            Text(value ?? "—")
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .foregroundStyle(available ? .primary : .secondary)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(0.16), lineWidth: 1))
+    }
+
+    private func row(_ check: ConnectionCheck) -> some View {
+        let result = model.checks[check] ?? ConnectionCheckResult()
+        let tint = statusTint(result.status)
+        let isCopied = model.copiedTarget == "row-\(check.rawValue)"
+        return HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(tint.opacity(0.14)).frame(width: 26, height: 26)
+                if result.status == .running {
+                    ProgressView().controlSize(.mini).tint(tint)
+                } else {
+                    Image(systemName: statusIcon(result.status)).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
+                }
+            }
+            .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(check.rawValue).font(.subheadline.weight(.medium))
+                detailText(check, result.detail).lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            if let date = result.timestamp {
+                Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
+            }
+            Button { model.copyRow(check) } label: {
+                Image(systemName: isCopied ? "checkmark" : "doc.on.doc").frame(width: 14, height: 14)
+            }
+            .buttonStyle(.glass).controlSize(.small)
+            .help("Copy \(check.rawValue)")
+            .accessibilityLabel("Copy \(check.rawValue)")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func statusTint(_ status: ConnectionCheckStatus) -> Color {
+        switch status {
+        case .success: return .green
+        case .running: return .orange
+        case .failure: return .red
+        case .idle: return Color(nsColor: .secondaryLabelColor)
+        }
+    }
+
+    private func statusIcon(_ status: ConnectionCheckStatus) -> String {
+        switch status {
+        case .success: return "checkmark.circle.fill"
+        case .failure: return "exclamationmark.triangle.fill"
+        case .running: return "progress.indicator"
+        case .idle: return "circle"
+        }
+    }
+
+    private func detailText(_ check: ConnectionCheck, _ detail: String) -> Text {
+        if (check == .gateway || check == .internet), let separator = detail.range(of: " · ") {
+            let latency = String(detail[..<separator.lowerBound])
+            let rest = String(detail[separator.upperBound...])
+            let latencyText = Text(latency)
+                .font(.system(.caption, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .foregroundColor(.primary)
+            let restText = Text(" · " + rest).font(.caption).foregroundColor(.secondary)
+            return Text("\(latencyText)\(restText)")
+        }
+        return Text(detail).font(.caption).foregroundColor(.secondary)
+    }
+
+    private var footer: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Public IP uses HTTPS via api.ipify.org. Ping tests use at most 3 packets; no network settings are changed.")
+                    .font(.caption2).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("1–4 copy a card · C copy report · R refresh")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                keycap("C")
+                Button { model.copyResults() } label: { Image(systemName: model.copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(.glass).controlSize(.small)
+                    .help("Copy full report (C or ⌘C)")
+                    .accessibilityLabel("Copy full report")
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func keycap(_ key: String) -> some View {
+        Text(key)
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+
+    private func toastView(_ message: String) -> some View {
+        let copied = message.hasPrefix("Copied")
+        return HStack(spacing: 6) {
+            Image(systemName: copied ? "checkmark.circle.fill" : "info.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(copied ? .green : .secondary)
+            Text(message).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.92), in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .frame(maxWidth: 520)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
 }

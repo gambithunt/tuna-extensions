@@ -24,6 +24,47 @@ struct ConnectionTests {
         let timeout = ConnectionDiagnostics.run("/bin/sleep", ["2"], timeout: 0.1)
         check(timeout.timedOut, "bounded process timeout")
 
+        // Copy shortcuts operate on plain snapshots.
+        let v6 = ConnectionAddress(address: "2001:db8::10", interface: "en0", isIPv6: true)
+        let v4 = ConnectionAddress(address: "192.0.2.10", interface: "en0", isIPv6: false)
+        let snapshot = ConnectionSnapshot(
+            publicIP: "203.0.113.5",
+            interfaces: [ConnectionInterfaceInfo(name: "en0", addresses: [v6, v4])],
+            gateway: "192.0.2.1",
+            routeInterface: "en0")
+        check(ConnectionCopy.value(for: "1", snapshot: snapshot)?.label == "Public IP"
+              && ConnectionCopy.value(for: "1", snapshot: snapshot)?.value == "203.0.113.5", "shortcut 1 copies public IP")
+        check(ConnectionCopy.value(for: "2", snapshot: snapshot)?.label == "Local IP"
+              && ConnectionCopy.value(for: "2", snapshot: snapshot)?.value == "192.0.2.10", "shortcut 2 copies route interface IPv4")
+        check(ConnectionCopy.value(for: "3", snapshot: snapshot)?.label == "Gateway"
+              && ConnectionCopy.value(for: "3", snapshot: snapshot)?.value == "192.0.2.1", "shortcut 3 copies gateway")
+        check(ConnectionCopy.value(for: "4", snapshot: snapshot)?.label == "Interface"
+              && ConnectionCopy.value(for: "4", snapshot: snapshot)?.value == "en0", "shortcut 4 copies interface name")
+        check(ConnectionCopy.value(for: "5", snapshot: snapshot) == nil, "unknown shortcut has no value")
+
+        let interfaceFallback = ConnectionSnapshot(interfaces: [
+            ConnectionInterfaceInfo(name: "en0", addresses: [v6, v4]),
+            ConnectionInterfaceInfo(name: "utun0", addresses: [ConnectionAddress(address: "10.0.0.2", interface: "utun0", isIPv6: false)])
+        ])
+        check(ConnectionCopy.value(for: "4", snapshot: interfaceFallback)?.value == "en0", "interface falls back to first interface when route interface is nil")
+        check(ConnectionCopy.value(for: "2", snapshot: interfaceFallback)?.value == "192.0.2.10", "local IP falls back to first interface IPv4")
+        let ipv6Only = ConnectionSnapshot(interfaces: [ConnectionInterfaceInfo(name: "en0", addresses: [v6])])
+        check(ConnectionCopy.value(for: "2", snapshot: ipv6Only)?.value == "2001:db8::10", "local IP falls back to first address when interface has no IPv4")
+
+        let empty = ConnectionSnapshot()
+        check((1...4).allSatisfy { ConnectionCopy.value(for: Character("\($0)"), snapshot: empty) == nil }, "missing values are unavailable")
+        check(ConnectionCopy.unavailableToast(for: "1") == "Public IP not available yet", "unavailable toast names public IP")
+        let dashed = ConnectionSnapshot(publicIP: "—", interfaces: [], gateway: "  ", routeInterface: "—")
+        check(ConnectionCopy.value(for: "1", snapshot: dashed) == nil
+              && ConnectionCopy.value(for: "3", snapshot: dashed) == nil
+              && ConnectionCopy.value(for: "4", snapshot: dashed) == nil, "dash and blank values are unavailable")
+        check(ConnectionCopy.copiedToast(for: ("Public IP", "203.0.113.5")) == "Copied public IP · 203.0.113.5", "public IP copy toast")
+        check(ConnectionCopy.copiedToast(for: ("Local IP", "192.0.2.10")) == "Copied local IP · 192.0.2.10", "local IP copy toast")
+        let row = ConnectionCheckResult(status: .success, detail: "4.2 ms · 3/3 received (0% loss)")
+        check(ConnectionCopy.rowValue(for: .gateway, result: row) == "Gateway ping: 4.2 ms · 3/3 received (0% loss)", "row copy value")
+        check(ConnectionCopy.rowValue(for: .gateway, result: ConnectionCheckResult(status: .running, detail: "Checking…")) == nil, "running row is unavailable")
+        check(ConnectionCopy.rowValue(for: .gateway, result: ConnectionCheckResult(status: .success, detail: "—")) == nil, "dash row is unavailable")
+
         let model = ConnectionModel()
         model.start()
         model.cancel()

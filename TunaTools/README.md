@@ -14,6 +14,11 @@ most 3 packets with a 5-second bound.
 Requires macOS 26, Tuna 0.118+, and TunaKit 1.25+. It does not install a helper,
 modify firewall settings, or require administrator access.
 
+**connection** is keyboard-first: **1** copies Public IP, **2** Local IP,
+**3** Gateway, and **4** Interface; **C** or **⌘C** copies the full report and
+**R** or **⌘R** refreshes. Every summary card and check row also has a copy
+button, with a short confirmation toast. **Escape** closes the window.
+
 **ports** can stop only verified, user-owned development processes: common
 interpreters (including framework-hosted Python from Xcode, python.org, and
 Homebrew), and binaries under your home directory, `/usr/local/bin`, or
