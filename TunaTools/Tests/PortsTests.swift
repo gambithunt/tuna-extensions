@@ -22,6 +22,43 @@ struct PortsTests {
         check(parsed.first(where: { $0.port == 443 })?.endpoint == "http://localhost:443", "wildcard endpoint")
         check(PortsParser.parseLsof("not lsof output").isEmpty, "malformed output is ignored")
 
+        func socket(port: Int, address: String = "127.0.0.1", startTime: String) -> PortsSocket {
+            PortsSocket(id: "\(port):\(address):\(startTime)", port: port, address: address, processName: "proc",
+                        pid: Int32(port), uid: 0, executable: "", startTime: startTime, parentPID: 0)
+        }
+        let ordered = PortsOrdering.newestFirst([
+            socket(port: 8080, startTime: "100:0"),
+            socket(port: 9090, startTime: "200:500"),
+            socket(port: 3000, startTime: "200:1000"),
+        ])
+        check(ordered.map(\.startTime) == ["200:1000", "200:500", "100:0"], "newest start time sorts first")
+        let tied = PortsOrdering.newestFirst([
+            socket(port: 9000, address: "127.0.0.1", startTime: "300:0"),
+            socket(port: 300, address: "127.0.0.1", startTime: "300:0"),
+            socket(port: 300, address: "0.0.0.0", startTime: "300:0"),
+            socket(port: 300, address: "[::1]", startTime: "300:0"),
+        ])
+        check(tied.map { "\($0.port):\($0.address)" } == ["300:0.0.0.0", "300:127.0.0.1", "300:[::1]", "9000:127.0.0.1"],
+              "equal start times tie-break by port then address")
+        let unparseable = PortsOrdering.newestFirst([
+            socket(port: 500, startTime: ""),
+            socket(port: 600, startTime: "garbage"),
+            socket(port: 700, startTime: "5"),
+            socket(port: 800, startTime: "5:nope"),
+            socket(port: 900, startTime: "1:2:3"),
+            socket(port: 400, startTime: "250:0"),
+            socket(port: 100, startTime: "50:0"),
+        ])
+        check(unparseable.map(\.port) == [400, 100, 500, 600, 700, 800, 900],
+              "unparseable start times sort last and tie-break by port")
+        check(PortsOrdering.startDate("1700000000:500000") == Date(timeIntervalSince1970: 1700000000.5), "start time parses to date")
+        check(PortsOrdering.relativeAge(startTime: "") == nil && PortsOrdering.relativeAge(startTime: "bad") == nil, "unparseable start time has no relative age")
+        let now = Date(timeIntervalSince1970: 1700000300.5)
+        let age = PortsOrdering.relativeAge(startTime: "1700000000:500000", now: now)
+        check(age != nil && !(age ?? "").isEmpty, "relative age formats for valid start time")
+        let newerAge = PortsOrdering.relativeAge(startTime: "1700000299:500000", now: now)
+        check(newerAge != nil && newerAge != age, "different start times yield different relative ages")
+
         let fixture = Process()
         fixture.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         fixture.arguments = ["-m", "http.server", "38765", "--bind", "127.0.0.1"]

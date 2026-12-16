@@ -57,6 +57,48 @@ enum PortsParser {
     }
 }
 
+enum PortsOrdering {
+    static func parsedStartTime(_ startTime: String) -> (seconds: Int64, microseconds: Int64)? {
+        let parts = startTime.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let seconds = Int64(parts[0]), let microseconds = Int64(parts[1]),
+              seconds >= 0, microseconds >= 0, microseconds < 1_000_000 else { return nil }
+        return (seconds, microseconds)
+    }
+
+    static func startDate(_ startTime: String) -> Date? {
+        guard let parsed = parsedStartTime(startTime) else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(parsed.seconds) + TimeInterval(parsed.microseconds) / 1_000_000)
+    }
+
+    static func newestFirst(_ sockets: [PortsSocket]) -> [PortsSocket] {
+        sockets.sorted { lhs, rhs in
+            let left = parsedStartTime(lhs.startTime)
+            let right = parsedStartTime(rhs.startTime)
+            switch (left, right) {
+            case let (l?, r?):
+                if l.seconds != r.seconds { return l.seconds > r.seconds }
+                if l.microseconds != r.microseconds { return l.microseconds > r.microseconds }
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): break
+            }
+            if lhs.port != rhs.port { return lhs.port < rhs.port }
+            return lhs.address < rhs.address
+        }
+    }
+
+    static func relativeAge(startTime: String, now: Date = Date()) -> String? {
+        guard let date = startDate(startTime) else { return nil }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    static func relativeAge(for socket: PortsSocket, now: Date = Date()) -> String? {
+        relativeAge(startTime: socket.startTime, now: now)
+    }
+}
+
 private final class PortsCommandJob {
     private let path: String, arguments: [String], timeout: TimeInterval
     private let lock = NSLock()
@@ -122,7 +164,7 @@ enum PortsDiscovery {
             for socket in parsed { group.addTask { await enrich(socket) } }
             var result: [PortsSocket] = []
             for try await item in group { if let item { result.append(item) } }
-            return result.sorted { ($0.port, $0.address) < ($1.port, $1.address) }
+            return PortsOrdering.newestFirst(result)
         }
     }
 
@@ -229,11 +271,12 @@ enum PortsSafety {
 struct PortsView: View {
     @ObservedObject var model: PortsModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @FocusState private var searchFocused: Bool
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { VStack(alignment: .leading) { Text("ports").font(.system(size: 24, weight: .semibold, design: .rounded)); Text("TCP listeners on this Mac").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.isLoading) }
-                HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Filter port, address, process, or PID", text: $model.search).textFieldStyle(.plain); if !model.search.isEmpty { Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) } }.padding(9).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                HStack { VStack(alignment: .leading) { Text("ports").font(.system(size: 24, weight: .semibold, design: .rounded)); HStack(spacing: 6) { Text("TCP listeners on this Mac").font(.caption).foregroundStyle(.secondary); Text("·").font(.caption).foregroundStyle(.secondary); Text("Newest first").font(.caption).foregroundStyle(.secondary) } }; Spacer(); Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.isLoading) }
+                HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.primary.opacity(0.7)); TextField("Filter port, address, process, or PID", text: $model.search).textFieldStyle(.plain).focused($searchFocused); if !model.search.isEmpty { Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) } }.padding(.horizontal, 12).padding(.vertical, 10).background(.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(searchFocused ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.18), lineWidth: 1))
                 if model.isLoading { ProgressView("Scanning listening sockets…").frame(maxWidth: .infinity) }
                 ScrollView { LazyVStack(spacing: 6) { ForEach(model.filtered) { socket in row(socket) } } }
                     .frame(minHeight: 120, maxHeight: 470)
@@ -243,14 +286,16 @@ struct PortsView: View {
                 HStack { Spacer(); Button("Stop Process", systemImage: "stop.fill") { model.askToStop() }.buttonStyle(.glassProminent).tint(.red).disabled(model.selected == nil) }
             }.padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
             .background {
-                if reduceTransparency { RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor)) }
+                RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.78))
             }
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
         }.padding(12).frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
     }
     private func row(_ socket: PortsSocket) -> some View {
         let isSelected = model.selected?.id == socket.id
-        return HStack(spacing: 12) { VStack(alignment: .leading, spacing: 3) { Text("\(socket.port)").font(.system(.body, design: .monospaced)).bold(); Text(socket.address).font(.caption).foregroundStyle(.secondary) }.frame(width: 135, alignment: .leading); VStack(alignment: .leading) { Text(socket.processName).lineLimit(1); Text("PID \(socket.pid)").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Open") { NSWorkspace.shared.open(URL(string: socket.endpoint)!) }.buttonStyle(.glass).controlSize(.small); Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(socket.endpoint, forType: .string); model.message = "Copied \(socket.endpoint)" } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.glass).controlSize(.small).accessibilityLabel("Copy endpoint") }.padding(10).background(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle()).onTapGesture { model.selected = socket }.accessibilityAddTraits(isSelected ? .isSelected : [])
+        let age = PortsOrdering.relativeAge(for: socket)
+        let detail = age.map { "PID \(socket.pid) · started \($0)" } ?? "PID \(socket.pid)"
+        return HStack(spacing: 12) { VStack(alignment: .leading, spacing: 3) { Text("\(socket.port)").font(.system(.body, design: .monospaced)).bold(); Text(socket.address).font(.caption).foregroundStyle(.secondary) }.frame(width: 135, alignment: .leading); VStack(alignment: .leading) { Text(socket.processName).lineLimit(1); Text(detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Open") { NSWorkspace.shared.open(URL(string: socket.endpoint)!) }.buttonStyle(.glass).controlSize(.small); Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(socket.endpoint, forType: .string); model.message = "Copied \(socket.endpoint)" } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.glass).controlSize(.small).accessibilityLabel("Copy endpoint") }.padding(10).background(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle()).onTapGesture { model.selected = socket }.accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     private func confirmationView(_ socket: PortsSocket) -> some View { VStack(alignment: .leading, spacing: 8) { Text("Stop \(socket.processName)?").font(.headline); Text("Send SIGTERM to \(socket.processName) (PID \(socket.pid)) listening on port \(socket.port)? This exact process will be verified first.").font(.callout); HStack { Spacer(); Button("Cancel") { model.confirmation = nil }; Button("Stop Process", role: .destructive) { model.stopConfirmed() }.keyboardShortcut(.defaultAction) } }.padding(12).background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
 }
