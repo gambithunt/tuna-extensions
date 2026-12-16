@@ -5,7 +5,6 @@ import Charts
 struct SpeedTestView: View {
     @Bindable var model: SpeedTestModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var showDetails = false
     @State private var showEngineInfo = false
     private let downColor = Color.teal
@@ -14,7 +13,7 @@ struct SpeedTestView: View {
     private var gaugeMaximum: Double { max(1000, ceil((model.activeSpeed ?? 0) / 1000) * 1000) }
 
     var body: some View {
-        GlassEffectContainer(spacing: 16) {
+        GlassChrome {
             VStack(spacing: 0) {
                 header
                 ZStack {
@@ -47,14 +46,8 @@ struct SpeedTestView: View {
                 footer.padding(.top, 20)
             }
             .padding(.horizontal, 30).padding(.top, 28).padding(.bottom, 26)
-            .background {
-                if reduceTransparency { RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor)) }
-            }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
         }
-        .padding(12)
         .frame(width: 660)
-        .ignoresSafeArea(.container, edges: .top)
         .sheet(isPresented: $showDetails) { details }
     }
 

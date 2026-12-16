@@ -5,6 +5,8 @@ import OSLog
 // A utility panel can receive keyboard focus even though Tuna is a menu-bar app.
 private final class SpeedTestPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    // A borderless window has no close button, so performClose() would beep/no-op.
+    override func performClose(_ sender: Any?) { close() }
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
 
@@ -49,7 +51,7 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
 
     private override init() {
         let panel = SpeedTestPanel(contentRect: NSRect(x: 0, y: 0, width: 660, height: 720),
-                          styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView],
+                          styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
                           backing: .buffered, defer: false)
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = false
@@ -57,16 +59,9 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
         window = panel
         super.init()
         window.title = "speedtest"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(button)?.isHidden = true
-        }
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        GlassChromeWindow.configure(window)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        window.hasShadow = true
         window.delegate = self
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -90,11 +85,10 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
             name: NSApplication.willTerminateNotification, object: nil)
         if #available(macOS 26.0, *) {
             let hosting = NSHostingController(rootView: SpeedTestView(model: model))
-            window.contentViewController = hosting
-            let size = hosting.view.fittingSize
-            window.setContentSize(NSSize(width: 660, height: max(690, size.height)))
+            GlassChromeWindow.size(window, to: hosting)
+        } else {
+            window.center()
         }
-        window.center()
     }
 
     private func bringToFront() {

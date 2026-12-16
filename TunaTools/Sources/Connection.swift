@@ -370,25 +370,21 @@ public struct ConnectionNotice: Equatable, Sendable {
 
 // MARK: - Window and view
 
-private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool { true }; override func cancelOperation(_ sender: Any?) { performClose(sender) } }
+private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool { true }; override func performClose(_ sender: Any?) { close() }; override func cancelOperation(_ sender: Any?) { performClose(sender) } }
 
 @MainActor public final class ConnectionWindow: NSObject, NSWindowDelegate {
     private static var current: ConnectionWindow?; private let window: NSWindow; private let model = ConnectionModel(); private var escapeMonitor: Any?
     public static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.start() } }
     private override init() {
-        let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 660), styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+        let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 660), styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window = panel
         super.init()
         panel.title = "connection"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        GlassChromeWindow.configure(panel)
         panel.delegate = self
-        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(b)?.isHidden = true }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.window else { return e }
             if e.keyCode == 53 { self.window.performClose(nil); return nil }
@@ -427,11 +423,11 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
             }
         }
         if #available(macOS 26.0, *) {
-            let hosting = NSHostingController(rootView: ConnectionView(model: model).ignoresSafeArea(.container, edges: .top))
-            panel.contentViewController = hosting
-            panel.setContentSize(NSSize(width: 640, height: max(560, hosting.view.fittingSize.height)))
+            let hosting = NSHostingController(rootView: ConnectionView(model: model))
+            GlassChromeWindow.size(panel, to: hosting)
+        } else {
+            panel.center()
         }
-        panel.center()
     }
     private func place(on screen: NSScreen?) { if let screen { let r = screen.visibleFrame; window.setFrameOrigin(NSPoint(x: r.midX - window.frame.width / 2, y: r.midY - window.frame.height / 2)) } }
     private func front() { NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless() }
@@ -441,7 +437,6 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
 @available(macOS 26.0, *)
 public struct ConnectionView: View {
     @Bindable var model: ConnectionModel
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let publicTint = Color.indigo
     private let localTint = Color.cyan
@@ -452,7 +447,7 @@ public struct ConnectionView: View {
     private var snapshot: ConnectionSnapshot { model.snapshot }
 
     public var body: some View {
-        GlassEffectContainer(spacing: 12) {
+        GlassChrome {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 summary
@@ -464,12 +459,7 @@ public struct ConnectionView: View {
                 footer
             }
             .padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
-            .background {
-                RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.78))
-            }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
         }
-        .padding(12)
         .frame(width: 640)
         // Outside the GlassEffectContainer: inside it, the popup's glass morphs out of the nearest
         // glass control (the ⌘C button) and appears to fly in from the bottom right.

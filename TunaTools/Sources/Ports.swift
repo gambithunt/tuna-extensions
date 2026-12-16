@@ -270,10 +270,9 @@ enum PortsSafety {
 @available(macOS 26.0, *)
 struct PortsView: View {
     @ObservedObject var model: PortsModel
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @FocusState private var searchFocused: Bool
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
+        GlassChrome {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VStack(alignment: .leading) { Text("ports").font(.system(size: 24, weight: .semibold, design: .rounded)); HStack(spacing: 6) { Text("TCP listeners on this Mac").font(.caption).foregroundStyle(.secondary); Text("·").font(.caption).foregroundStyle(.secondary); Text("Newest first").font(.caption).foregroundStyle(.secondary) } }; Spacer(); Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.isLoading) }
                 HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.primary.opacity(0.7)); TextField("Filter port, address, process, or PID", text: $model.search).textFieldStyle(.plain).focused($searchFocused); if !model.search.isEmpty { Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) } }.padding(.horizontal, 12).padding(.vertical, 10).background(.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(searchFocused ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.18), lineWidth: 1))
@@ -285,11 +284,7 @@ struct PortsView: View {
                 if let confirmation = model.confirmation { confirmationView(confirmation) }
                 HStack { Spacer(); Button("Stop Process", systemImage: "stop.fill") { model.askToStop() }.buttonStyle(.glassProminent).tint(.red).disabled(model.selected == nil) }
             }.padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
-            .background {
-                RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.78))
-            }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
-        }.padding(12).frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
+        }.frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
     }
     private func row(_ socket: PortsSocket) -> some View {
         let isSelected = model.selected?.id == socket.id
@@ -300,13 +295,35 @@ struct PortsView: View {
     private func confirmationView(_ socket: PortsSocket) -> some View { VStack(alignment: .leading, spacing: 8) { Text("Stop \(socket.processName)?").font(.headline); Text("Send SIGTERM to \(socket.processName) (PID \(socket.pid)) listening on port \(socket.port)? This exact process will be verified first.").font(.callout); HStack { Spacer(); Button("Cancel") { model.confirmation = nil }; Button("Stop Process", role: .destructive) { model.stopConfirmed() }.keyboardShortcut(.defaultAction) } }.padding(12).background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
 }
 
-private final class PortsPanel: NSPanel { override var canBecomeKey: Bool { true }; override func cancelOperation(_ sender: Any?) { performClose(sender) } }
+private final class PortsPanel: NSPanel { override var canBecomeKey: Bool { true }; override func performClose(_ sender: Any?) { close() }; override func cancelOperation(_ sender: Any?) { performClose(sender) } }
 
 @MainActor final class PortsWindow: NSObject, NSWindowDelegate {
     private static var current: PortsWindow?
     private let model = PortsModel(); private let window: NSWindow; private var escapeMonitor: Any?
     static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); show(on: screen) } }
     private static func show(on screen: NSScreen?) { let controller = current ?? PortsWindow(); current = controller; if let screen { let area = screen.visibleFrame; let size = controller.window.frame.size; controller.window.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)) }; NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); controller.window.makeKeyAndOrderFront(nil); controller.window.orderFrontRegardless(); Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); if current === controller { controller.window.makeKeyAndOrderFront(nil) } } }
-    private override init() { let panel = PortsPanel(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520), styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false); panel.hidesOnDeactivate = false; panel.level = .normal; panel.titleVisibility = .hidden; panel.titlebarAppearsTransparent = true; for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }; panel.isOpaque = false; panel.backgroundColor = .clear; panel.isReleasedWhenClosed = false; panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]; window = panel; super.init(); panel.title = "ports"; panel.delegate = self; escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in guard let self, event.keyCode == 53, event.window === self.window else { return event }; self.window.performClose(nil); return nil }; if #available(macOS 26.0, *) { let hosting = NSHostingController(rootView: PortsView(model: model).ignoresSafeArea(.container, edges: .top)); panel.contentViewController = hosting; panel.setContentSize(NSSize(width: 700, height: max(420, hosting.view.fittingSize.height))) }; panel.center() }
+    private override init() {
+        let panel = PortsPanel(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520), styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.hidesOnDeactivate = false
+        panel.level = .normal
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window = panel
+        super.init()
+        panel.title = "ports"
+        GlassChromeWindow.configure(panel)
+        panel.delegate = self
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.keyCode == 53, event.window === self.window else { return event }
+            self.window.performClose(nil)
+            return nil
+        }
+        if #available(macOS 26.0, *) {
+            let hosting = NSHostingController(rootView: PortsView(model: model))
+            GlassChromeWindow.size(panel, to: hosting)
+        } else {
+            panel.center()
+        }
+    }
     func windowWillClose(_ notification: Notification) { model.cancel(); if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
 }

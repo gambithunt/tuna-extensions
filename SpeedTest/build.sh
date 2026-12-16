@@ -13,7 +13,7 @@ fi
   exit 1
 }
 ARCH="$(uname -m)"
-COMMON=("$ROOT/Sources/Measurements.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Sources/SpeedTestView.swift" "$ROOT/Sources/SpeedTestWindow.swift")
+COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Sources/SpeedTestView.swift" "$ROOT/Sources/SpeedTestWindow.swift")
 FLAGS=(-swift-version 5 -target "$ARCH-apple-macosx26.0" -module-cache-path "$BUILD/module-cache" -O)
 FRAMEWORK="$ROOT/Dist/SpeedTestExtension.framework"
 mkdir -p "$FRAMEWORK/Versions/A/Resources"

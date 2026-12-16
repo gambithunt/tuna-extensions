@@ -21,7 +21,7 @@ fi
 rm -rf "$FRAMEWORK"
 mkdir -p "$BUILD" "$BUILD/module-cache-extension" "$BUILD/module-cache-tests" "$ROOT/Dist" "$FRAMEWORK/Versions/A/Resources"
 ARCH="$(uname -m)"
-COMMON=("$ROOT/Sources/Ports.swift" "$ROOT/Sources/Connection.swift")
+COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/Sources/Ports.swift" "$ROOT/Sources/Connection.swift")
 EXTENSION_SOURCES=("${COMMON[@]}" "$ROOT/Sources/Extension.swift")
 FLAGS=(-swift-version 5 -target "$ARCH-apple-macosx26.0" -O)
 EXTENSION_FLAGS=("${FLAGS[@]}" -module-cache-path "$BUILD/module-cache-extension")

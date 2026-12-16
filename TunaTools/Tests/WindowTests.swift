@@ -7,7 +7,7 @@ import AppKit
         Task { @MainActor in
             await check(title: "ports") { PortsWindow.showFromLauncher() }
             await check(title: "connection") { ConnectionWindow.showFromLauncher() }
-            print("Passed ports and connection focus, Escape dismissal, and reopening checks.")
+            print("Passed ports and connection focus, borderless window chrome, Escape dismissal, and reopening checks.")
             NSApp.terminate(nil)
         }
     }
@@ -19,9 +19,18 @@ import AppKit
             fatalError("Missing visible \(title) window")
         }
         precondition(window.isKeyWindow, "\(title) window must receive keyboard focus")
+        precondition(window.styleMask == [.borderless, .fullSizeContentView, .nonactivatingPanel],
+                     "\(title) window must be a borderless nonactivating panel")
+        precondition(!window.styleMask.contains(.titled), "\(title) window must not draw a system titlebar")
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            precondition(window.standardWindowButton(button)?.isHidden != false,
-                         "\(title) window controls must be hidden")
+            precondition(window.standardWindowButton(button) == nil,
+                         "\(title) borderless window must have no standard controls")
+        }
+        precondition(window.contentLayoutRect.size == window.frame.size,
+                     "\(title) borderless content must fill the window frame")
+        if let hosting = window.contentViewController {
+            precondition(hosting.view.frame.size == window.frame.size,
+                         "\(title) hosting view must fill the window bounds")
         }
         postEscape(to: window)
         try? await Task.sleep(for: .milliseconds(300))
