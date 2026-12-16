@@ -14,5 +14,7 @@ if [[ "${1:-}" == "--no-restart" ]]; then
 fi
 printf '\nInstalled speedtest. Restarting Tuna to load the extension.\n'
 osascript -e 'tell application "Tuna" to quit'
+# Wait for Tuna to finish quitting; relaunching too early fails with error -600.
+for _ in $(seq 1 50); do pgrep -xq Tuna || break; sleep 0.2; done
 open -a Tuna
 printf '\nIf Tuna asks, review and trust this local extension. Then type speedtest and press Enter.\n'
