@@ -347,7 +347,7 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
         panel.delegate = self
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(b)?.isHidden = true }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, e.window === self.window, self.window.isKeyWindow else { return e }
+            guard let self, e.window === self.window else { return e }
             if e.keyCode == 53 { self.window.performClose(nil); return nil }
             let flags = e.modifierFlags.intersection([.shift, .option, .control, .command])
             guard flags.isEmpty || flags == .command else { return e }
