@@ -21,7 +21,7 @@ testing.
 ## New Mac setup
 
 ```sh
-git clone <repo-url> ~/Documents/code/tuna-extensions
+git clone https://github.com/gambithunt/tuna-extensions.git ~/Documents/code/tuna-extensions
 cd ~/Documents/code/tuna-extensions
 scripts/fetch-tunakit.sh
 ```
