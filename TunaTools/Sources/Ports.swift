@@ -325,5 +325,6 @@ private final class PortsPanel: NSPanel { override var canBecomeKey: Bool { true
             panel.center()
         }
     }
+    func windowDidResize(_ notification: Notification) { GlassChromeWindow.invalidateShadow(window) }
     func windowWillClose(_ notification: Notification) { model.cancel(); if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
 }

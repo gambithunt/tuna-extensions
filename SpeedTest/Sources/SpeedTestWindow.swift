@@ -99,6 +99,10 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
         window.orderFrontRegardless()
     }
 
+    func windowDidResize(_ notification: Notification) {
+        GlassChromeWindow.invalidateShadow(window)
+    }
+
     func windowWillClose(_ notification: Notification) {
         model.stop()
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }

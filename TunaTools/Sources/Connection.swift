@@ -431,6 +431,7 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
     }
     private func place(on screen: NSScreen?) { if let screen { let r = screen.visibleFrame; window.setFrameOrigin(NSPoint(x: r.midX - window.frame.width / 2, y: r.midY - window.frame.height / 2)) } }
     private func front() { NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless() }
+    public func windowDidResize(_ notification: Notification) { GlassChromeWindow.invalidateShadow(window) }
     public func windowWillClose(_ notification: Notification) { model.cancel(); model.selectedRow = nil; if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
 }
 
