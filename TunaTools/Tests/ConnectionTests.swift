@@ -40,6 +40,9 @@ struct ConnectionTests {
         try? await Task.sleep(for: .milliseconds(100))
         check(model.publicIP == nil && model.checks[.publicIP]?.status == .failure, "injected public IP failure does not retain stale IP")
         model.cancel()
+        // Reset the injection point so the real diagnostic below exercises the HTTPS
+        // provider (api.ipify.org) rather than the throwing stub set above.
+        model.publicIPProvider = nil
 
         if ProcessInfo.processInfo.environment["CONNECTION_REAL"] == "1" {
             print("REAL DIAGNOSTIC (bounded; offline is an outcome):")
