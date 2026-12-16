@@ -77,10 +77,3 @@ backups under `~/Library/Application Support/Tuna/ExtensionsBackups`.
 there, keeps timestamped backups alongside it, and restarts Tuna unless run with
 `--no-restart`. Installing or restarting Tuna is never required to build or run
 the tests.
-
-## Known issues
-
-- `TunaTools/test-ports.sh` currently fails with `PortsError.protectedProcess`
-  (pre-existing): the Python `http.server` fixture runs from a `.app` bundle
-  path, so the development-process safety check refuses to stop it. Because
-  `TunaTools/build.sh` runs that test, it currently stops at that step.

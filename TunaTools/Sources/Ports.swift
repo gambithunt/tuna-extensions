@@ -200,8 +200,20 @@ enum PortsSafety {
         guard !Task.isCancelled, finalIdentity == identity, kill(target.pid, SIGTERM) == 0 else { throw PortsError.cannotVerify }
     }
 
+    private static func isFrameworkHostedPython(_ path: String) -> Bool {
+        guard path.contains("/Python.framework/Versions/") || path.contains("/Python3.framework/Versions/"),
+              path.hasSuffix("/Resources/Python.app/Contents/MacOS/Python"),
+              !path.hasPrefix("/System/") else { return false }
+        // Allow python.org's /Library/Frameworks/Python.framework install, but keep other /Library paths protected.
+        if path.hasPrefix("/Library/") {
+            return path.hasPrefix("/Library/Frameworks/Python.framework/Versions/")
+        }
+        return true
+    }
+
     static func isDevelopmentProcess(_ identity: PortsProcessIdentity) -> Bool {
         let path = identity.executable
+        if isFrameworkHostedPython(path) { return true }
         guard !path.contains(".app/") else { return false }
         let basename = URL(fileURLWithPath: path).lastPathComponent.lowercased()
         // Interpreters are development runtimes even when the vendor installs them in a system prefix.

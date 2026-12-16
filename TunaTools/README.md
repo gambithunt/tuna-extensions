@@ -14,6 +14,12 @@ most 3 packets with a 5-second bound.
 Requires macOS 26, Tuna 0.118+, and TunaKit 1.25+. It does not install a helper,
 modify firewall settings, or require administrator access.
 
+**ports** can stop only verified, user-owned development processes: common
+interpreters (including framework-hosted Python from Xcode, python.org, and
+Homebrew), and binaries under your home directory, `/usr/local/bin`, or
+`/opt/homebrew/bin`. GUI applications and processes under `/System`, `/usr/libexec`,
+`/bin`, or `/sbin` remain protected.
+
 ## Build, test, install
 
 From this directory:
@@ -36,7 +42,7 @@ From the repo root, `scripts/fetch-tunakit.sh` populates the SDK (or set
 loads it through TunaKit before scanning, checks the static catalog, and runs
 both worker feature test scripts (not merely typechecking them). It also runs a
 controlled local HTTP fixture that discovers and stops an actual listening TCP
-port. `Dist/TunaTools Preview.app` supports
+port, including a framework-hosted Python server. `Dist/TunaTools Preview.app` supports
 `--ports` and `--connection` for window-only checks.
 
 The installer backs up an existing framework outside `ExtensionsDev` under
