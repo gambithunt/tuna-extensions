@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="$ROOT/Dist/TunaToolsExtension.framework"
+EXTENSIONS="$HOME/Library/Application Support/Tuna/ExtensionsDev"
+BACKUPS="$HOME/Library/Application Support/Tuna/ExtensionsBackups"
+TARGET="$EXTENSIONS/TunaToolsExtension.framework"
+
+[[ -d "$SOURCE" ]] || { printf 'Build the extension first using ./build.sh.\n' >&2; exit 1; }
+codesign --verify --deep --strict "$SOURCE"
+mkdir -p "$EXTENSIONS" "$BACKUPS"
+if [[ -e "$TARGET" ]]; then
+  BACKUP="$BACKUPS/TunaToolsExtension-$(date +%Y%m%d-%H%M%S).framework"
+  mv "$TARGET" "$BACKUP"
+  printf 'Backed up existing extension to %s\n' "$BACKUP"
+fi
+ditto "$SOURCE" "$TARGET"
+codesign --verify --deep --strict "$TARGET"
+printf 'Installed TunaToolsExtension to %s\n' "$TARGET"
+
+if [[ "${1:-}" == "--no-restart" ]]; then
+  printf 'Tuna was not restarted (--no-restart).\n'
+  exit 0
+fi
+printf 'Restarting Tuna to load the extension.\n'
+osascript -e 'tell application "Tuna" to quit'
+open -a Tuna

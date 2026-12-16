@@ -1,0 +1,250 @@
+import AppKit
+import SwiftUI
+import Combine
+import Foundation
+import Darwin
+
+// MARK: - Discovery
+
+struct PortsSocket: Identifiable, Equatable, Sendable {
+    let id: String
+    let port: Int
+    let address: String
+    let processName: String
+    let pid: Int32
+    let uid: uid_t
+    let executable: String
+    let startTime: String
+    let parentPID: Int32
+
+    var endpoint: String {
+        let host = address == "*" || address == "0.0.0.0" || address == "::" ? "localhost" : address
+        let safeHost = host.hasPrefix("[") ? host : (host.contains(":") ? "[\(host)]" : host)
+        return "http://\(safeHost):\(port)"
+    }
+}
+
+enum PortsParser {
+    // lsof -F uses one record per field: p PID, c command, a address, n name, u uid.
+    static func parseLsof(_ text: String) -> [PortsSocket] {
+        var fields: [Character: String] = [:]
+        var sockets: [PortsSocket] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let key = line.first else { continue }
+            let value = String(line.dropFirst())
+            if key == "p" { fields = [key: value] } else { fields[key] = value }
+            // n is a socket record. Do not retain just one n per PID: lsof emits
+            // one n (and often one f) for every listening endpoint.
+            guard key == "n", let pid = fields["p"].flatMap(Int32.init),
+                  let port = port(from: value), let address = address(from: value),
+                  let command = fields["c"], !command.isEmpty else { continue }
+            let uid = fields["u"].flatMap { uid_t(String($0)) } ?? 0
+            let socket = PortsSocket(id: "\(pid):\(address):\(port)", port: port, address: address,
+                                     processName: command, pid: pid, uid: uid, executable: "", startTime: "", parentPID: 0)
+            if !sockets.contains(where: { $0.id == socket.id }) { sockets.append(socket) }
+        }
+        return sockets.sorted { ($0.port, $0.address, $0.processName) < ($1.port, $1.address, $1.processName) }
+    }
+
+    private static func port(from name: String) -> Int? {
+        let value = name.split(separator: ":").last.flatMap { Int($0) }
+        return value.flatMap { (1...65535).contains($0) ? $0 : nil }
+    }
+    private static func address(from name: String) -> String? {
+        guard let colon = name.lastIndex(of: ":") else { return nil }
+        let host = String(name[..<colon])
+        return host.isEmpty ? "*" : host
+    }
+}
+
+private final class PortsCommandJob {
+    private let path: String, arguments: [String], timeout: TimeInterval
+    private let lock = NSLock()
+    private var process: Process?, output = Data(), finished = false
+    private var continuation: CheckedContinuation<String, Error>?
+    init(path: String, arguments: [String], timeout: TimeInterval) { self.path = path; self.arguments = arguments; self.timeout = timeout }
+    func start(_ continuation: CheckedContinuation<String, Error>) {
+        self.continuation = continuation
+        let process = Process(), stdout = Pipe(), stderr = Pipe()
+        self.process = process; process.executableURL = URL(fileURLWithPath: path); process.arguments = arguments
+        process.standardOutput = stdout; process.standardError = stderr
+        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in self?.lock.lock(); self?.output.append(handle.availableData); self?.lock.unlock() }
+        stderr.fileHandleForReading.readabilityHandler = { handle in _ = handle.availableData }
+        process.terminationHandler = { [weak self] child in self?.ended(child, stdout: stdout, stderr: stderr) }
+        do { try process.run() } catch { finish(.failure(error)); return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self, weak process] in
+            guard let self, let process, process.isRunning else { return }
+            process.terminate(); self.finish(.failure(PortsError.commandTimedOut))
+        }
+        if Task.isCancelled { cancel() }
+    }
+    func cancel() { process?.terminate(); finish(.failure(CancellationError())) }
+    private func ended(_ child: Process, stdout: Pipe, stderr: Pipe) {
+        stdout.fileHandleForReading.readabilityHandler = nil; stderr.fileHandleForReading.readabilityHandler = nil
+        lock.lock(); output.append(stdout.fileHandleForReading.readDataToEndOfFile()); lock.unlock()
+        let status = child.terminationStatus
+        if status == 0 || (status == 1 && path == "/usr/sbin/lsof") { finish(.success(String(decoding: output, as: UTF8.self))) }
+        else { finish(.failure(PortsError.cannotVerify)) }
+    }
+    private func finish(_ result: Result<String, Error>) {
+        lock.lock(); guard !finished else { lock.unlock(); return }; finished = true; let continuation = self.continuation; self.continuation = nil; lock.unlock()
+        continuation?.resume(with: result)
+    }
+}
+
+private enum PortsCommand {
+    static func run(_ path: String, arguments: [String], timeout: TimeInterval = 2) async throws -> String {
+        let job = PortsCommandJob(path: path, arguments: arguments, timeout: timeout)
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in job.start(continuation) }
+        }, onCancel: { job.cancel() })
+    }
+}
+
+enum PortsError: LocalizedError {
+    case commandTimedOut, cannotVerify, protectedProcess, socketChanged, notCurrentUser
+    var errorDescription: String? {
+        switch self {
+        case .commandTimedOut: "The socket scan took too long."
+        case .cannotVerify: "The process identity could not be verified safely."
+        case .protectedProcess: "This protected process cannot be stopped."
+        case .socketChanged: "The listening socket changed; nothing was stopped."
+        case .notCurrentUser: "Only a process owned by the current user may be stopped."
+        }
+    }
+}
+
+enum PortsDiscovery {
+    static func sockets() async throws -> [PortsSocket] {
+        let raw = try await PortsCommand.run("/usr/sbin/lsof", arguments: ["-nP", "-F", "pcuna", "-iTCP", "-sTCP:LISTEN"])
+        let parsed = PortsParser.parseLsof(raw)
+        return try await withThrowingTaskGroup(of: PortsSocket?.self) { group in
+            for socket in parsed { group.addTask { await enrich(socket) } }
+            var result: [PortsSocket] = []
+            for try await item in group { if let item { result.append(item) } }
+            return result.sorted { ($0.port, $0.address) < ($1.port, $1.address) }
+        }
+    }
+
+    private static func enrich(_ socket: PortsSocket) async -> PortsSocket? {
+        guard let identity = try? await PortsProcessIdentity.read(pid: socket.pid) else { return nil }
+        return PortsSocket(id: socket.id, port: socket.port, address: socket.address,
+                           processName: socket.processName, pid: socket.pid, uid: identity.uid,
+                           executable: identity.executable, startTime: identity.startTime, parentPID: identity.parentPID)
+    }
+}
+
+struct PortsProcessIdentity: Sendable, Equatable {
+    let pid: Int32, parentPID: Int32, uid: uid_t, command: String, executable: String, startTime: String
+    static func read(pid: Int32) async throws -> PortsProcessIdentity {
+        let ps = try await PortsCommand.run("/bin/ps", arguments: ["-p", "\(pid)", "-o", "pid=,ppid=,uid=,comm=,lstart="], timeout: 1)
+        guard let line = ps.split(whereSeparator: \.isNewline).first else { throw PortsError.cannotVerify }
+        let parts = line.split(maxSplits: 4, whereSeparator: { $0 == " " || $0 == "\t" })
+        guard parts.count == 5, let actualPID = Int32(parts[0]), actualPID == pid else { throw PortsError.cannotVerify }
+        let command = String(parts[3])
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { throw PortsError.cannotVerify }
+        let executable = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        var bsd = proc_bsdinfo()
+        let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, infoSize) == infoSize else { throw PortsError.cannotVerify }
+        let nativeStart = "\(bsd.pbi_start_tvsec):\(bsd.pbi_start_tvusec)"
+        return PortsProcessIdentity(pid: actualPID, parentPID: Int32(bsd.pbi_ppid), uid: bsd.pbi_uid, command: command, executable: executable, startTime: nativeStart)
+    }
+}
+
+// MARK: - Model and UI
+
+@MainActor final class PortsModel: ObservableObject {
+    @Published var sockets: [PortsSocket] = []
+    @Published var search = ""
+    @Published var selected: PortsSocket?
+    @Published var confirmation: PortsSocket?
+    @Published var message: String?
+    @Published var isLoading = false
+    private var work: Task<Void, Never>?
+    var filtered: [PortsSocket] { sockets.filter { search.isEmpty || "\($0.port) \($0.address) \($0.processName) \($0.pid)".localizedCaseInsensitiveContains(search) } }
+
+    func refresh() {
+        work?.cancel(); isLoading = true; message = nil
+        work = Task { [weak self] in
+            do { let result = try await PortsDiscovery.sockets(); guard !Task.isCancelled else { return }; self?.sockets = result; self?.selected = nil; if result.isEmpty { self?.message = "No TCP listening sockets found." } }
+            catch { if !Task.isCancelled { self?.message = error.localizedDescription } }
+            self?.isLoading = false
+        }
+    }
+    func askToStop() { if let selected { confirmation = selected } }
+    func stopConfirmed() {
+        guard let target = confirmation else { return }; confirmation = nil
+        work?.cancel()
+        work = Task { [weak self] in
+            do { try await PortsSafety.stop(target); self?.message = "Sent SIGTERM to \(target.processName) (PID \(target.pid))."; self?.refresh() }
+            catch { self?.message = error.localizedDescription }
+        }
+    }
+    func cancel() { work?.cancel(); work = nil }
+}
+
+enum PortsSafety {
+    static func stop(_ target: PortsSocket) async throws {
+        guard target.pid != getpid(), target.pid != getppid(), target.uid == getuid() else { throw PortsError.notCurrentUser }
+        let identity = try await PortsProcessIdentity.read(pid: target.pid)
+        guard identity.pid == target.pid, identity.uid == getuid(), identity.startTime == target.startTime,
+              identity.executable == target.executable else { throw PortsError.cannotVerify }
+        guard isDevelopmentProcess(identity) else { throw PortsError.protectedProcess }
+        let current = try await PortsDiscovery.sockets()
+        guard !Task.isCancelled, current.contains(where: { $0.pid == target.pid && $0.port == target.port && $0.address == target.address && $0.startTime == target.startTime && $0.executable == target.executable }) else { throw PortsError.socketChanged }
+        // Re-read native identity after the socket scan, immediately before signaling.
+        let finalIdentity = try await PortsProcessIdentity.read(pid: target.pid)
+        guard !Task.isCancelled, finalIdentity == identity, kill(target.pid, SIGTERM) == 0 else { throw PortsError.cannotVerify }
+    }
+
+    static func isDevelopmentProcess(_ identity: PortsProcessIdentity) -> Bool {
+        let path = identity.executable
+        guard !path.contains(".app/") else { return false }
+        let basename = URL(fileURLWithPath: path).lastPathComponent.lowercased()
+        // Interpreters are development runtimes even when the vendor installs them in a system prefix.
+        if ["python", "python3", "node", "ruby", "swift", "swiftc"].contains(basename) { return true }
+        guard !path.hasPrefix("/System/"), !path.hasPrefix("/Library/"), !path.hasPrefix("/usr/libexec/"),
+              !path.hasPrefix("/bin/"), !path.hasPrefix("/sbin/") else { return false }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.hasPrefix(home + "/") || path.hasPrefix("/usr/local/bin/") || path.hasPrefix("/opt/homebrew/bin/")
+    }
+}
+
+@available(macOS 26.0, *)
+struct PortsView: View {
+    @ObservedObject var model: PortsModel
+    var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack { VStack(alignment: .leading) { Text("ports").font(.system(size: 24, weight: .semibold, design: .rounded)); Text("TCP listeners on this Mac").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.isLoading) }
+                HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Filter port, address, process, or PID", text: $model.search).textFieldStyle(.plain); if !model.search.isEmpty { Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) } }.padding(9).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                if model.isLoading { ProgressView("Scanning listening sockets…").frame(maxWidth: .infinity) }
+                ScrollView { LazyVStack(spacing: 6) { ForEach(model.filtered) { socket in row(socket) } } }
+                    .frame(minHeight: 120, maxHeight: 470)
+                if model.filtered.isEmpty && !model.isLoading { Text(model.message ?? "No sockets match this filter.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 28) }
+                if let message = model.message, !model.filtered.isEmpty { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+                if let confirmation = model.confirmation { confirmationView(confirmation) }
+                HStack { Spacer(); Button("Stop Process", systemImage: "stop.fill") { model.askToStop() }.buttonStyle(.glassProminent).tint(.red).disabled(model.selected == nil) }
+            }.padding(22)
+        }.padding(10).frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
+    }
+    private func row(_ socket: PortsSocket) -> some View {
+        let isSelected = model.selected?.id == socket.id
+        return HStack(spacing: 12) { VStack(alignment: .leading, spacing: 3) { Text("\(socket.port)").font(.system(.body, design: .monospaced)).bold(); Text(socket.address).font(.caption).foregroundStyle(.secondary) }.frame(width: 135, alignment: .leading); VStack(alignment: .leading) { Text(socket.processName).lineLimit(1); Text("PID \(socket.pid)").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Open") { NSWorkspace.shared.open(URL(string: socket.endpoint)!) }.buttonStyle(.glass).controlSize(.small); Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(socket.endpoint, forType: .string); model.message = "Copied \(socket.endpoint)" } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.glass).controlSize(.small).accessibilityLabel("Copy endpoint") }.padding(10).background(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle()).onTapGesture { model.selected = socket }.accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+    private func confirmationView(_ socket: PortsSocket) -> some View { VStack(alignment: .leading, spacing: 8) { Text("Stop \(socket.processName)?").font(.headline); Text("Send SIGTERM to \(socket.processName) (PID \(socket.pid)) listening on port \(socket.port)? This exact process will be verified first.").font(.callout); HStack { Spacer(); Button("Cancel") { model.confirmation = nil }; Button("Stop Process", role: .destructive) { model.stopConfirmed() }.keyboardShortcut(.defaultAction) } }.padding(12).background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
+}
+
+private final class PortsPanel: NSPanel { override var canBecomeKey: Bool { true }; override func cancelOperation(_ sender: Any?) { performClose(sender) } }
+
+@MainActor final class PortsWindow: NSObject, NSWindowDelegate {
+    private static var current: PortsWindow?
+    private let model = PortsModel(); private let window: NSWindow; private var escapeMonitor: Any?
+    static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); show(on: screen) } }
+    private static func show(on screen: NSScreen?) { let controller = current ?? PortsWindow(); current = controller; if let screen { let area = screen.visibleFrame; let size = controller.window.frame.size; controller.window.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)) }; NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); controller.window.makeKeyAndOrderFront(nil); controller.window.orderFrontRegardless(); Task { @MainActor in try? await Task.sleep(for: .milliseconds(200)); if current === controller { controller.window.makeKeyAndOrderFront(nil) } } }
+    private override init() { let panel = PortsPanel(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520), styleMask: [.titled, .closable, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false); panel.hidesOnDeactivate = false; panel.level = .normal; panel.titleVisibility = .hidden; panel.titlebarAppearsTransparent = true; for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }; panel.isOpaque = false; panel.backgroundColor = .clear; panel.isReleasedWhenClosed = false; panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]; window = panel; super.init(); panel.title = "ports"; panel.delegate = self; escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in guard let self, event.keyCode == 53, event.window === self.window else { return event }; self.window.performClose(nil); return nil }; if #available(macOS 26.0, *) { let hosting = NSHostingController(rootView: PortsView(model: model).ignoresSafeArea(.container, edges: .top)); panel.contentViewController = hosting; panel.setContentSize(NSSize(width: 700, height: max(420, hosting.view.fittingSize.height))) }; panel.center() }
+    func windowWillClose(_ notification: Notification) { model.cancel(); if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
+}

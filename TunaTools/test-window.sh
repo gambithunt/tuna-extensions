@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD="${TUNATOOLS_BUILD_DIR:-$ROOT/../.build/TunaTools}"
+[[ -f "$ROOT/Sources/Ports.swift" && -f "$ROOT/Sources/Connection.swift" ]] || { printf 'Worker sources are not present yet.\n' >&2; exit 1; }
+mkdir -p "$BUILD/window-module-cache"
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$BUILD/window-module-cache" \
+  "$ROOT/Sources/Ports.swift" "$ROOT/Sources/Connection.swift" "$ROOT/Tests/WindowTests.swift" \
+  -o "$BUILD/window-tests"
+exec "$BUILD/window-tests"

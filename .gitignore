@@ -1,0 +1,8 @@
+.build/
+sdk/
+Dist/
+*.framework
+*.app
+.DS_Store
+.build-ports/
+*.zip
