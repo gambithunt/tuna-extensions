@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="$ROOT/Dist/SpeedTestExtension.framework"
+TARGET="$HOME/Library/Application Support/Tuna/ExtensionsDev/SpeedTestExtension.framework"
+if [[ ! -d "$SOURCE" ]]; then printf 'Build the extension first using build.sh.\n'; exit 1; fi
+codesign --verify --deep --strict "$SOURCE"
+mkdir -p "$(dirname "$TARGET")"
+if [[ -e "$TARGET" ]]; then mv "$TARGET" "$TARGET.backup-$(date +%Y%m%d-%H%M%S)"; fi
+ditto "$SOURCE" "$TARGET"
+if [[ "${1:-}" == "--no-restart" ]]; then
+  printf '\nInstalled speedtest. Restart Tuna to load the extension.\n'
+  exit 0
+fi
+printf '\nInstalled speedtest. Restarting Tuna to load the extension.\n'
+osascript -e 'tell application "Tuna" to quit'
+open -a Tuna
+printf '\nIf Tuna asks, review and trust this local extension. Then type speedtest and press Enter.\n'
