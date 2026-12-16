@@ -468,17 +468,19 @@ public struct ConnectionView: View {
                 RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.78))
             }
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
-            .overlay(alignment: .center) {
-                if let notice = model.notice {
-                    ConnectionNoticeView(notice: notice)
-                        .id(notice.id)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
-                }
-            }
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.82), value: model.notice)
         }
         .padding(12)
         .frame(width: 640)
+        // Outside the GlassEffectContainer: inside it, the popup's glass morphs out of the nearest
+        // glass control (the ⌘C button) and appears to fly in from the bottom right.
+        .overlay(alignment: .center) {
+            if let notice = model.notice {
+                ConnectionNoticeView(notice: notice)
+                    .id(notice.id)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.78), value: model.notice)
     }
 
     private var header: some View {
@@ -661,7 +663,8 @@ private struct ConnectionNoticeView: View {
             Image(systemName: notice.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .font(.system(size: 34, weight: .semibold))
                 .foregroundStyle(notice.isSuccess ? Color.green : Color.orange)
-                .symbolEffect(.bounce, value: appeared)
+                .rotationEffect(.degrees(appeared || reduceMotion ? 0 : -180))
+                .scaleEffect(appeared || reduceMotion ? 1 : 0.4)
             Text(notice.title)
                 .font(.system(size: 15, weight: .semibold, design: .rounded))
             Text("\(notice.label) · \(notice.value)")
@@ -675,7 +678,7 @@ private struct ConnectionNoticeView: View {
         .frame(maxWidth: 360)
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
         .allowsHitTesting(false)
-        .onAppear { appeared = true }
+        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) { appeared = true } }
         .accessibilityElement(children: .combine)
     }
 }
