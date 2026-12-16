@@ -228,6 +228,7 @@ enum PortsSafety {
 @available(macOS 26.0, *)
 struct PortsView: View {
     @ObservedObject var model: PortsModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             VStack(alignment: .leading, spacing: 14) {
@@ -240,8 +241,12 @@ struct PortsView: View {
                 if let message = model.message, !model.filtered.isEmpty { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
                 if let confirmation = model.confirmation { confirmationView(confirmation) }
                 HStack { Spacer(); Button("Stop Process", systemImage: "stop.fill") { model.askToStop() }.buttonStyle(.glassProminent).tint(.red).disabled(model.selected == nil) }
-            }.padding(22)
-        }.padding(10).frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
+            }.padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
+            .background {
+                if reduceTransparency { RoundedRectangle(cornerRadius: 30).fill(Color(nsColor: .windowBackgroundColor)) }
+            }
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30))
+        }.padding(12).frame(width: 700).onAppear { if model.sockets.isEmpty { model.refresh() } }
     }
     private func row(_ socket: PortsSocket) -> some View {
         let isSelected = model.selected?.id == socket.id
