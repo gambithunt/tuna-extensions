@@ -238,21 +238,6 @@ public enum ConnectionCopy {
 
 // MARK: - Model
 
-public struct ConnectionNotice: Equatable, Sendable {
-    public let id: UUID
-    public let title: String
-    public let label: String
-    public let value: String
-    public let isSuccess: Bool
-
-    public init(title: String, label: String, value: String, isSuccess: Bool) {
-        self.id = UUID()
-        self.title = title
-        self.label = label
-        self.value = value
-        self.isSuccess = isSuccess
-    }
-}
 
 @MainActor @Observable public final class ConnectionModel {
     public var checks = Dictionary(uniqueKeysWithValues: ConnectionCheck.allCases.map { ($0, ConnectionCheckResult()) })
@@ -262,7 +247,7 @@ public struct ConnectionNotice: Equatable, Sendable {
     public var routeInterface: String?
     public var copied = false
     public var copiedTarget: String?
-    public var notice: ConnectionNotice?
+    public var notice: GlassNotice?
     public var selectedRow: Int?
     private var noticeTask: Task<Void, Never>?
     private var copyFeedbackTask: Task<Void, Never>?
@@ -317,7 +302,7 @@ public struct ConnectionNotice: Equatable, Sendable {
         writePasteboard(lines.joined(separator: "\n"))
         copied = true
         markCopied("report")
-        showNotice(ConnectionNotice(title: "Copied", label: "Full report", value: "All checks", isSuccess: true))
+        showNotice(GlassNotice(title: "Copied", label: "Full report", value: "All checks", isSuccess: true))
         Task { [weak self] in try? await Task.sleep(for: .milliseconds(1200)); self?.copied = false }
     }
 
@@ -325,9 +310,9 @@ public struct ConnectionNotice: Equatable, Sendable {
         if let item = ConnectionCopy.value(for: key, snapshot: snapshot) {
             writePasteboard(item.value)
             markCopied("summary-\(key)")
-            showNotice(ConnectionNotice(title: "Copied", label: item.label, value: item.value, isSuccess: true))
+            showNotice(GlassNotice(title: "Copied", label: item.label, value: item.value, isSuccess: true))
         } else if let label = ConnectionCopy.label(for: key) {
-            showNotice(ConnectionNotice(title: "Not available yet", label: label, value: "No value yet", isSuccess: false))
+            showNotice(GlassNotice(title: "Not available yet", label: label, value: "No value yet", isSuccess: false))
         }
     }
 
@@ -336,9 +321,9 @@ public struct ConnectionNotice: Equatable, Sendable {
         if let text = ConnectionCopy.rowValue(for: check, result: result) {
             writePasteboard(text)
             markCopied("row-\(check.rawValue)")
-            showNotice(ConnectionNotice(title: "Copied", label: check.rawValue, value: result.detail, isSuccess: true))
+            showNotice(GlassNotice(title: "Copied", label: check.rawValue, value: result.detail, isSuccess: true))
         } else {
-            showNotice(ConnectionNotice(title: "Not available yet", label: check.rawValue, value: "No result yet", isSuccess: false))
+            showNotice(GlassNotice(title: "Not available yet", label: check.rawValue, value: "No result yet", isSuccess: false))
         }
     }
 
@@ -357,7 +342,7 @@ public struct ConnectionNotice: Equatable, Sendable {
         }
     }
 
-    private func showNotice(_ notice: ConnectionNotice) {
+    private func showNotice(_ notice: GlassNotice) {
         self.notice = notice
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
@@ -466,7 +451,7 @@ public struct ConnectionView: View {
         // glass control (the ⌘C button) and appears to fly in from the bottom right.
         .overlay(alignment: .center) {
             if let notice = model.notice {
-                ConnectionNoticeView(notice: notice)
+                GlassNoticeView(notice: notice)
                     .id(notice.id)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
@@ -643,33 +628,3 @@ public struct ConnectionView: View {
 
 }
 
-@available(macOS 26.0, *)
-private struct ConnectionNoticeView: View {
-    let notice: ConnectionNotice
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: notice.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(notice.isSuccess ? Color.green : Color.orange)
-                .rotationEffect(.degrees(appeared || reduceMotion ? 0 : -180))
-                .scaleEffect(appeared || reduceMotion ? 1 : 0.4)
-            Text(notice.title)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-            Text("\(notice.label) · \(notice.value)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 18)
-        .frame(maxWidth: 360)
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
-        .allowsHitTesting(false)
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) { appeared = true } }
-        .accessibilityElement(children: .combine)
-    }
-}
