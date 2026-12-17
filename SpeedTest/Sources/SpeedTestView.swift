@@ -16,6 +16,9 @@ struct SpeedTestView: View {
         GlassChrome {
             VStack(spacing: 0) {
                 header
+                if model.shouldShowOoklaSetup {
+                    ooklaSetupCard
+                } else {
                 ZStack {
                     Circle().trim(from: 0, to: 2 / 3)
                         .stroke(.primary.opacity(0.08), style: StrokeStyle(lineWidth: 9, lineCap: .round))
@@ -44,11 +47,65 @@ struct SpeedTestView: View {
                 chart.padding(.top, 26)
                 metrics.padding(.top, 20)
                 footer.padding(.top, 20)
+                }
             }
             .padding(.horizontal, 30).padding(.top, 28).padding(.bottom, 26)
         }
         .frame(width: 660)
         .sheet(isPresented: $showDetails) { details }
+    }
+
+    private var ooklaSetupCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Set up Ookla Speedtest").font(.system(size: 24, weight: .semibold, design: .rounded))
+                Text("Use Ookla’s official CLI for Speedtest. The old speedtest-cli is deprecated.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if model.needsTerms {
+                setupStep(number: 2, title: "Review Ookla’s terms", done: false) {
+                    Button("Review terms in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glassProminent).controlSize(.small)
+                }
+                Text("Run it once yourself so you can read and accept Ookla’s terms.").font(.system(size: 12)).foregroundStyle(.secondary)
+            } else {
+                setupStep(number: 1, title: "Install the official CLI", done: false) {
+                    if model.ooklaHasBrew {
+                        let commands = ooklaInstallCommands(hasBrew: true, removeDeprecated: model.ooklaRemoveDeprecated)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(commands.joined(separator: "\n")).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                            HStack {
+                                Button("Copy commands") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(commands.joined(separator: "\n"), forType: .string) }.buttonStyle(.glass).controlSize(.small)
+                                Button("Open in Terminal") { openOoklaTerminal(commands: commands) }.buttonStyle(.glassProminent).controlSize(.small)
+                            }
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Homebrew isn’t installed, so download the official macOS CLI.").font(.system(size: 12)).foregroundStyle(.secondary)
+                            HStack(spacing: 14) { Link("Download Ookla CLI", destination: ooklaDownloadURL); Link("Ookla CLI page", destination: ooklaInfoURL) }
+                        }
+                    }
+                }
+                if case .deprecatedOnly = model.ooklaStatus {
+                    Label("The old speedtest-cli was found, but it is not compatible. Install the official Ookla CLI.", systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                setupStep(number: 2, title: "Accept Ookla’s terms", done: false) {
+                    Button("Open in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glass).controlSize(.small)
+                }
+            }
+            setupStep(number: 3, title: "Ready", done: model.ooklaPath != nil) { EmptyView() }
+            Button("Choose executable…") { model.selectOokla() }.buttonStyle(.link).font(.system(size: 12))
+            Text("Prefer no setup? Press Tab for Apple.").font(.system(size: 11)).foregroundStyle(.tertiary)
+        }
+        .padding(.top, 28).padding(.bottom, 20)
+    }
+
+    @ViewBuilder private func setupStep<Content: View>(number: Int, title: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundStyle(done ? .green : .secondary).font(.system(size: 17))
+            VStack(alignment: .leading, spacing: 9) { Text("\(number). \(title)").font(.system(size: 14, weight: .semibold)); content() }
+        }
     }
 
     private var header: some View {

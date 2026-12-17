@@ -13,7 +13,7 @@ fi
   exit 1
 }
 ARCH="$(uname -m)"
-COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Sources/SpeedTestView.swift" "$ROOT/Sources/SpeedTestWindow.swift")
+COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/OoklaSetup.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Sources/SpeedTestView.swift" "$ROOT/Sources/SpeedTestWindow.swift")
 FLAGS=(-swift-version 5 -target "$ARCH-apple-macosx26.0" -module-cache-path "$BUILD/module-cache" -O)
 FRAMEWORK="$ROOT/Dist/SpeedTestExtension.framework"
 mkdir -p "$FRAMEWORK/Versions/A/Resources"
@@ -57,7 +57,9 @@ PLIST
 codesign --force --sign - --timestamp=none "$APP"
 xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/Measurements.swift" "$ROOT/Tests/ParserTests.swift" -o "$BUILD/parser-tests"
 "$BUILD/parser-tests"
-xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Tests/ModelTests.swift" -o "$BUILD/model-tests"
+xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/OoklaSetup.swift" "$ROOT/Tests/OoklaSetupTests.swift" -o "$BUILD/ookla-setup-tests"
+"$BUILD/ookla-setup-tests"
+xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/OoklaSetup.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Tests/ModelTests.swift" -o "$BUILD/model-tests"
 "$BUILD/model-tests"
 RUNTIME_FRAMEWORKS="${TUNA_RUNTIME_FRAMEWORK_DIR:-/Applications/Tuna.app/Contents/Frameworks}"
 if [[ ! -d "$RUNTIME_FRAMEWORKS/TunaKit.framework" ]]; then RUNTIME_FRAMEWORKS="$SDK_PARENT"; fi

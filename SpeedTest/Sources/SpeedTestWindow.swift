@@ -33,7 +33,10 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
         log.notice("show requested")
         let controller = current ?? SpeedTestWindow()
         current = controller
-        if preview { controller.model.loadPreview() }
+        if preview {
+            if ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"] == nil { controller.model.selectEngine(.ookla) }
+            controller.model.loadPreview()
+        }
         if let screen {
             let area = screen.visibleFrame
             let size = controller.window.frame.size
@@ -96,11 +99,16 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        window.makeKey()
         window.orderFrontRegardless()
     }
 
     func windowDidResize(_ notification: Notification) {
         GlassChromeWindow.invalidateShadow(window)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refreshOoklaStatus()
     }
 
     func windowWillClose(_ notification: Notification) {

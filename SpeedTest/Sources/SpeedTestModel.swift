@@ -12,7 +12,7 @@ struct SpeedSample: Identifiable {
 @MainActor @Observable
 final class SpeedTestModel {
     var engine: TestEngine = .apple {
-        didSet { if !running { clear(); preferences.set(engine.rawValue, forKey: "engine") } }
+        didSet { if !running { clear(); if !preview { preferences.set(engine.rawValue, forKey: "engine") } } }
     }
     private(set) var phase: TestPhase = .ready
     private(set) var download: Double?
@@ -31,6 +31,8 @@ final class SpeedTestModel {
     private(set) var running = false
     private(set) var preview = false
     private(set) var diagnostics = ""
+    private(set) var ooklaStatus: OoklaSetupStatus = .missing(hasBrew: false, conflict: false)
+    private(set) var needsTerms = false
     @ObservationIgnored private let preferences = UserDefaults(suiteName: "com.delon.tuna.speedtest")!
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -40,14 +42,55 @@ final class SpeedTestModel {
 
     init() {
         if let saved = preferences.string(forKey: "engine"), let e = TestEngine(rawValue: saved) { engine = e }
+        refreshOoklaStatus()
     }
 
     var activeSpeed: Double? { phase == .upload ? upload : download }
     var hasResults: Bool { phase == .complete }
     var graphMaximum: Double { max(100, (samples.map(\.mbps).max() ?? 0) * 1.15) }
     var ooklaPath: String? {
+        if case let .ready(path) = ooklaStatus { return path }
+        return nil
+    }
+
+    var shouldShowOoklaSetup: Bool { engine == .ookla && !running && (ooklaPath == nil || needsTerms) }
+    var ooklaHasBrew: Bool { if case let .missing(hasBrew, _) = ooklaStatus { return hasBrew }; if case let .deprecatedOnly(_, hasBrew) = ooklaStatus { return hasBrew }; return false }
+    var ooklaHasConflict: Bool { if case let .missing(_, conflict) = ooklaStatus { return conflict }; return false }
+    var ooklaRemoveDeprecated: Bool { if case .deprecatedOnly = ooklaStatus { return true }; return ooklaHasConflict }
+
+    func refreshOoklaStatus() {
+        let simulation = ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"]
+        if preview, let simulation {
+            switch simulation {
+            case "missing": ooklaStatus = .missing(hasBrew: true, conflict: false)
+            case "nobrew": ooklaStatus = .missing(hasBrew: false, conflict: false)
+            case "deprecated": ooklaStatus = .deprecatedOnly(path: "/opt/homebrew/bin/speedtest", hasBrew: true)
+            case "terms": ooklaStatus = .ready(path: "/opt/homebrew/bin/speedtest")
+            default: break
+            }
+            return
+        }
         let paths = [preferences.string(forKey: "ooklaPath"), "/opt/homebrew/bin/speedtest", "/usr/local/bin/speedtest"].compactMap { $0 }
-        return paths.first { FileManager.default.isExecutableFile(atPath: $0) }
+        let deprecatedPaths = ["/opt/homebrew/bin/speedtest-cli", "/usr/local/bin/speedtest-cli"]
+        let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].contains { FileManager.default.isExecutableFile(atPath: $0) }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let candidates = paths.map { path in OoklaCandidate(path: path, isExecutable: FileManager.default.isExecutableFile(atPath: path), versionOutput: Self.versionOutput(path: path)) }
+            let status = resolveOoklaStatus(candidates: candidates, brewPresent: brew,
+                deprecatedSpeedtestCLI: deprecatedPaths.contains { FileManager.default.isExecutableFile(atPath: $0) })
+            DispatchQueue.main.async { self?.ooklaStatus = status }
+        }
+    }
+
+    nonisolated private static func versionOutput(path: String) -> String? {
+        guard FileManager.default.isExecutableFile(atPath: path) else { return nil }
+        let process = Process(); let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: path); process.arguments = ["--version"]
+        process.standardOutput = pipe; process.standardError = pipe; process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning && Date() < deadline { usleep(20_000) }
+        if process.isRunning { process.terminate(); return nil }
+        return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
     }
 
     func selectOokla() {
@@ -58,6 +101,7 @@ final class SpeedTestModel {
         panel.directoryURL = URL(fileURLWithPath: "/opt/homebrew/bin")
         if panel.runModal() == .OK, let url = panel.url, FileManager.default.isExecutableFile(atPath: url.path) {
             preferences.set(url.path, forKey: "ooklaPath")
+            refreshOoklaStatus()
             // Trigger observation after saving the non-observed preference.
             errorMessage = nil
             endpoint = "Ookla executable selected"
@@ -69,8 +113,7 @@ final class SpeedTestModel {
         clear()
         preview = false
         guard engine != .ookla || ooklaPath != nil else {
-            phase = .failed
-            errorMessage = "Install the official Ookla Speedtest CLI, run speedtest once in Terminal to review its terms, then choose its executable."
+            errorMessage = "Set up the official Ookla Speedtest CLI first."
             return
         }
         let p = Process()
@@ -181,6 +224,7 @@ final class SpeedTestModel {
             phase = .failed
             if errorMessage == nil {
                 let terms = diagnostics.localizedCaseInsensitiveContains("license") || diagnostics.localizedCaseInsensitiveContains("gdpr")
+                needsTerms = terms
                 errorMessage = terms ? "Run speedtest once in Terminal to review Ookla’s terms, then try again here." : "The engine exited without a complete result (status \(status)). Check the diagnostic output for details."
             }
         }
@@ -191,6 +235,7 @@ final class SpeedTestModel {
         let wasRunning = running
         if wasRunning { stop() }
         engine = e
+        if e == .ookla { refreshOoklaStatus() }
         clear()
         preferences.set(engine.rawValue, forKey: "engine")
         if wasRunning { start() }
@@ -235,7 +280,9 @@ final class SpeedTestModel {
     }
 
     func loadPreview() {
-        clear(); preview = true; phase = .complete
+        clear(); preview = true
+        if ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"] != nil { engine = .ookla; refreshOoklaStatus(); return }
+        phase = .complete
         download = 473.5; upload = 377.4; latency = 26.3; responsiveness = 1015
         endpoint = "Design preview · sample data"; interface = "Sample connection"; elapsed = 24.2
         samples = (0..<100).map { i in
