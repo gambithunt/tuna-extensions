@@ -60,7 +60,7 @@ xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/So
 xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/OoklaSetup.swift" "$ROOT/Tests/OoklaSetupTests.swift" -o "$BUILD/ookla-setup-tests"
 "$BUILD/ookla-setup-tests"
 xcrun swiftc -swift-version 5 -module-cache-path "$BUILD/module-cache" "$ROOT/Sources/Measurements.swift" "$ROOT/Sources/OoklaSetup.swift" "$ROOT/Sources/SpeedTestModel.swift" "$ROOT/Tests/ModelTests.swift" -o "$BUILD/model-tests"
-"$BUILD/model-tests"
+SPEEDTEST_DEFAULTS_SUITE=com.delon.tuna.speedtest.tests "$BUILD/model-tests"; defaults delete com.delon.tuna.speedtest.tests >/dev/null 2>&1 || true
 RUNTIME_FRAMEWORKS="${TUNA_RUNTIME_FRAMEWORK_DIR:-/Applications/Tuna.app/Contents/Frameworks}"
 if [[ ! -d "$RUNTIME_FRAMEWORKS/TunaKit.framework" ]]; then RUNTIME_FRAMEWORKS="$SDK_PARENT"; fi
 xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$BUILD/module-cache" \

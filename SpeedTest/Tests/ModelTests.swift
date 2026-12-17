@@ -7,7 +7,7 @@ import Foundation
             guard truth else { fatalError("FAIL: \(name)") }
             assertions += 1
         }
-        let preferences = UserDefaults(suiteName: "com.delon.tuna.speedtest")!
+        let preferences = UserDefaults(suiteName: ProcessInfo.processInfo.environment["SPEEDTEST_DEFAULTS_SUITE"] ?? "com.delon.tuna.speedtest")!
         let saved = preferences.string(forKey: "engine")
         defer {
             if let saved { preferences.set(saved, forKey: "engine") }

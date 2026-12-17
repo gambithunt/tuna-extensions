@@ -33,7 +33,7 @@ final class SpeedTestModel {
     private(set) var diagnostics = ""
     private(set) var ooklaStatus: OoklaSetupStatus = .missing(hasBrew: false, conflict: false)
     private(set) var needsTerms = false
-    @ObservationIgnored private let preferences = UserDefaults(suiteName: "com.delon.tuna.speedtest")!
+    @ObservationIgnored private let preferences = UserDefaults(suiteName: ProcessInfo.processInfo.environment["SPEEDTEST_DEFAULTS_SUITE"] ?? "com.delon.tuna.speedtest")!
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var runID = UUID()
