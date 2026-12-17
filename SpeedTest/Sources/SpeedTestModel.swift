@@ -40,6 +40,7 @@ final class SpeedTestModel {
     @ObservationIgnored private var began = Date()
     @ObservationIgnored private var receivedFinal = false
     @ObservationIgnored private var pendingOoklaStart = false
+    @ObservationIgnored private var ooklaCheckID = UUID()
 
     init() {
         if let saved = preferences.string(forKey: "engine"), let e = TestEngine(rawValue: saved) { engine = e }
@@ -70,6 +71,7 @@ final class SpeedTestModel {
     var ooklaRemoveDeprecated: Bool { if case .deprecatedOnly = ooklaStatus { return true }; return ooklaHasConflict }
 
     func refreshOoklaStatus() {
+        let checkID = UUID(); ooklaCheckID = checkID
         let simulation = ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"]
         if preview, let simulation {
             switch simulation {
@@ -96,7 +98,7 @@ final class SpeedTestModel {
                 deprecatedSpeedtestCLI: deprecatedPaths.contains { FileManager.default.isExecutableFile(atPath: $0) },
                 termsAccepted: ooklaTermsAccepted(at: termsURL))
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.ooklaCheckID == checkID else { return }
                 self.ooklaStatus = status
                 if case .needsTerms = status { self.needsTerms = true } else { self.needsTerms = false }
                 if case let .ready(path) = status { self.preferences.set(path, forKey: "ooklaVerifiedPath") }

@@ -16,9 +16,8 @@ struct SpeedTestView: View {
         GlassChrome {
             VStack(spacing: 0) {
                 header
-                if model.shouldShowOoklaSetup {
-                    ooklaSetupCard
-                } else {
+                ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
                 ZStack {
                     Circle().trim(from: 0, to: 2 / 3)
                         .stroke(.primary.opacity(0.08), style: StrokeStyle(lineWidth: 9, lineCap: .round))
@@ -48,6 +47,13 @@ struct SpeedTestView: View {
                 metrics.padding(.top, 20)
                 footer.padding(.top, 20)
                 }
+                .opacity(model.shouldShowOoklaSetup ? 0 : 1)
+                .allowsHitTesting(!model.shouldShowOoklaSetup)
+                .accessibilityHidden(model.shouldShowOoklaSetup)
+                if model.shouldShowOoklaSetup {
+                    ooklaSetupCard.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                }
             }
             .padding(.horizontal, 30).padding(.top, 28).padding(.bottom, 26)
         }
@@ -64,7 +70,7 @@ struct SpeedTestView: View {
             }
             if model.needsTerms {
                 setupStep(number: 1, title: "Install the official CLI", done: model.officialOoklaPath != nil) { EmptyView() }
-                setupStep(number: 2, title: "Review Ookla’s terms", done: false) {
+                setupStep(number: 2, title: "Accept Ookla’s terms", done: false) {
                     Button("Review terms in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glassProminent).controlSize(.small)
                 }
                 Text("Run it once yourself so you can read and accept Ookla’s terms.").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -92,7 +98,7 @@ struct SpeedTestView: View {
                         .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 setupStep(number: 2, title: "Accept Ookla’s terms", done: model.ooklaPath != nil) {
-                    Button("Open in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glass).controlSize(.small)
+                    Button("Review terms in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glass).controlSize(.small)
                 }
             }
             setupStep(number: 3, title: "Ready", done: model.ooklaPath != nil) { EmptyView() }
