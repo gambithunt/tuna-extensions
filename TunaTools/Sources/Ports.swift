@@ -274,7 +274,7 @@ func newIDs(previous: [PortsSocket], current: [PortsSocket]) -> Set<String> {
         guard let target = confirmation else { return }; confirmation = nil
         work = Task { [weak self] in
             do { try await PortsSafety.stop(target); self?.message = "Sent SIGTERM to \(target.processName) (PID \(target.pid))."; self?.work = nil; self?.refresh() }
-            catch { self?.message = error.localizedDescription }
+            catch { self?.message = error.localizedDescription; self?.work = nil }
         }
     }
     func copy(_ socket: PortsSocket) {
@@ -334,7 +334,7 @@ struct PortsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VStack(alignment: .leading) { Text("ports").font(.system(size: 24, weight: .semibold, design: .rounded)); HStack(spacing: 6) { Text("TCP listeners on this Mac").font(.caption).foregroundStyle(.secondary); Text("·").font(.caption).foregroundStyle(.secondary); Text("Newest first").font(.caption).foregroundStyle(.secondary) } }; Spacer(); Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.glass).disabled(model.isLoading).help("Refresh (⌘R)") }
                 HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.primary.opacity(0.7)); TextField("Filter port, address, process, or PID", text: $model.search).textFieldStyle(.plain).focused($searchFocused); if !model.search.isEmpty { Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) } }.padding(.horizontal, 12).padding(.vertical, 10).background(.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(searchFocused ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.18), lineWidth: 1))
-                if model.isLoading { ProgressView("Scanning listening sockets…").frame(maxWidth: .infinity) }
+                if model.isLoading && model.sockets.isEmpty { ProgressView("Scanning listening sockets…").frame(maxWidth: .infinity) }
                 ScrollViewReader { proxy in ScrollView { LazyVStack(spacing: 6) { ForEach(model.filtered) { socket in row(socket) } } }.frame(minHeight: 120, maxHeight: 470).onChange(of: model.selected?.id) { _, id in if let id { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { proxy.scrollTo(id, anchor: .center) } } } }
                 if model.filtered.isEmpty && !model.isLoading { Text(model.message ?? "No sockets match this filter.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 28) }
                 if let message = model.message, !model.filtered.isEmpty { Text(message).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
