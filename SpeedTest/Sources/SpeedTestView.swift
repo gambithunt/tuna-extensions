@@ -63,12 +63,13 @@ struct SpeedTestView: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if model.needsTerms {
+                setupStep(number: 1, title: "Install the official CLI", done: model.officialOoklaPath != nil) { EmptyView() }
                 setupStep(number: 2, title: "Review Ookla’s terms", done: false) {
                     Button("Review terms in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glassProminent).controlSize(.small)
                 }
                 Text("Run it once yourself so you can read and accept Ookla’s terms.").font(.system(size: 12)).foregroundStyle(.secondary)
             } else {
-                setupStep(number: 1, title: "Install the official CLI", done: false) {
+                setupStep(number: 1, title: "Install the official CLI", done: model.officialOoklaPath != nil) {
                     if model.ooklaHasBrew {
                         let commands = ooklaInstallCommands(hasBrew: true, removeDeprecated: model.ooklaRemoveDeprecated)
                         VStack(alignment: .leading, spacing: 10) {
@@ -90,7 +91,7 @@ struct SpeedTestView: View {
                     Label("The old speedtest-cli was found, but it is not compatible. Install the official Ookla CLI.", systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                setupStep(number: 2, title: "Accept Ookla’s terms", done: false) {
+                setupStep(number: 2, title: "Accept Ookla’s terms", done: model.ooklaPath != nil) {
                     Button("Open in Terminal") { openOoklaTerminal(commands: []) }.buttonStyle(.glass).controlSize(.small)
                 }
             }

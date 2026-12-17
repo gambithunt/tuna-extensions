@@ -34,7 +34,6 @@ final class SpeedTestWindow: NSObject, NSWindowDelegate {
         let controller = current ?? SpeedTestWindow()
         current = controller
         if preview {
-            if ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"] == nil { controller.model.selectEngine(.ookla) }
             controller.model.loadPreview()
         }
         if let screen {

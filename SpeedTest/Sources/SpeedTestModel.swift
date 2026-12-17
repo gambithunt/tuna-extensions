@@ -39,9 +39,14 @@ final class SpeedTestModel {
     @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private var began = Date()
     @ObservationIgnored private var receivedFinal = false
+    @ObservationIgnored private var pendingOoklaStart = false
 
     init() {
         if let saved = preferences.string(forKey: "engine"), let e = TestEngine(rawValue: saved) { engine = e }
+        ooklaStatus = .checking
+        if let savedPath = preferences.string(forKey: "ooklaVerifiedPath"), FileManager.default.isExecutableFile(atPath: savedPath) {
+            ooklaStatus = .ready(path: savedPath)
+        }
         refreshOoklaStatus()
     }
 
@@ -52,8 +57,14 @@ final class SpeedTestModel {
         if case let .ready(path) = ooklaStatus { return path }
         return nil
     }
+    var officialOoklaPath: String? {
+        switch ooklaStatus {
+        case let .ready(path), let .needsTerms(path): return path
+        default: return nil
+        }
+    }
 
-    var shouldShowOoklaSetup: Bool { engine == .ookla && !running && (ooklaPath == nil || needsTerms) }
+    var shouldShowOoklaSetup: Bool { engine == .ookla && !running && ooklaStatus != .checking && (ooklaPath == nil || needsTerms) }
     var ooklaHasBrew: Bool { if case let .missing(hasBrew, _) = ooklaStatus { return hasBrew }; if case let .deprecatedOnly(_, hasBrew) = ooklaStatus { return hasBrew }; return false }
     var ooklaHasConflict: Bool { if case let .missing(_, conflict) = ooklaStatus { return conflict }; return false }
     var ooklaRemoveDeprecated: Bool { if case .deprecatedOnly = ooklaStatus { return true }; return ooklaHasConflict }
@@ -65,19 +76,35 @@ final class SpeedTestModel {
             case "missing": ooklaStatus = .missing(hasBrew: true, conflict: false)
             case "nobrew": ooklaStatus = .missing(hasBrew: false, conflict: false)
             case "deprecated": ooklaStatus = .deprecatedOnly(path: "/opt/homebrew/bin/speedtest", hasBrew: true)
-            case "terms": ooklaStatus = .ready(path: "/opt/homebrew/bin/speedtest")
+            case "terms": ooklaStatus = .needsTerms(path: "/opt/homebrew/bin/speedtest")
+            case "ready": ooklaStatus = .ready(path: "/opt/homebrew/bin/speedtest")
             default: break
             }
+            if case .needsTerms = ooklaStatus { needsTerms = true } else { needsTerms = false }
             return
         }
+        let hasProvisionalPath: Bool
+        if case .ready = ooklaStatus { hasProvisionalPath = true } else { hasProvisionalPath = false }
+        if !hasProvisionalPath { ooklaStatus = .checking }
         let paths = [preferences.string(forKey: "ooklaPath"), "/opt/homebrew/bin/speedtest", "/usr/local/bin/speedtest"].compactMap { $0 }
         let deprecatedPaths = ["/opt/homebrew/bin/speedtest-cli", "/usr/local/bin/speedtest-cli"]
         let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].contains { FileManager.default.isExecutableFile(atPath: $0) }
+        let termsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences/com.ookla.speedtest-cli/speedtest-cli.json")
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let candidates = paths.map { path in OoklaCandidate(path: path, isExecutable: FileManager.default.isExecutableFile(atPath: path), versionOutput: Self.versionOutput(path: path)) }
             let status = resolveOoklaStatus(candidates: candidates, brewPresent: brew,
-                deprecatedSpeedtestCLI: deprecatedPaths.contains { FileManager.default.isExecutableFile(atPath: $0) })
-            DispatchQueue.main.async { self?.ooklaStatus = status }
+                deprecatedSpeedtestCLI: deprecatedPaths.contains { FileManager.default.isExecutableFile(atPath: $0) },
+                termsAccepted: ooklaTermsAccepted(at: termsURL))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.ooklaStatus = status
+                if case .needsTerms = status { self.needsTerms = true } else { self.needsTerms = false }
+                if case let .ready(path) = status { self.preferences.set(path, forKey: "ooklaVerifiedPath") }
+                if self.pendingOoklaStart {
+                    self.pendingOoklaStart = false
+                    if case .ready = status { self.start() } else { self.errorMessage = "Set up the official Ookla Speedtest CLI first." }
+                }
+            }
         }
     }
 
@@ -110,6 +137,10 @@ final class SpeedTestModel {
 
     func start() {
         guard !running else { return }
+        if engine == .ookla, ooklaStatus == .checking {
+            pendingOoklaStart = true
+            return
+        }
         clear()
         preview = false
         guard engine != .ookla || ooklaPath != nil else {
@@ -225,6 +256,7 @@ final class SpeedTestModel {
             if errorMessage == nil {
                 let terms = diagnostics.localizedCaseInsensitiveContains("license") || diagnostics.localizedCaseInsensitiveContains("gdpr")
                 needsTerms = terms
+                if terms { refreshOoklaStatus() }
                 errorMessage = terms ? "Run speedtest once in Terminal to review Ookla’s terms, then try again here." : "The engine exited without a complete result (status \(status)). Check the diagnostic output for details."
             }
         }
@@ -237,7 +269,7 @@ final class SpeedTestModel {
         engine = e
         if e == .ookla { refreshOoklaStatus() }
         clear()
-        preferences.set(engine.rawValue, forKey: "engine")
+        if !preview { preferences.set(engine.rawValue, forKey: "engine") }
         if wasRunning { start() }
     }
 
@@ -282,6 +314,7 @@ final class SpeedTestModel {
     func loadPreview() {
         clear(); preview = true
         if ProcessInfo.processInfo.environment["SPEEDTEST_OOKLA_SIMULATE"] != nil { engine = .ookla; refreshOoklaStatus(); return }
+        engine = .apple
         phase = .complete
         download = 473.5; upload = 377.4; latency = 26.3; responsiveness = 1015
         endpoint = "Design preview · sample data"; interface = "Sample connection"; elapsed = 24.2

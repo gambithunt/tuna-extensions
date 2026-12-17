@@ -4,7 +4,9 @@ import AppKit
 enum OoklaVersionKind: Equatable { case official, deprecated, unknown }
 
 enum OoklaSetupStatus: Equatable {
+    case checking
     case ready(path: String)
+    case needsTerms(path: String)
     case missing(hasBrew: Bool, conflict: Bool)
     case deprecatedOnly(path: String, hasBrew: Bool)
 }
@@ -22,10 +24,10 @@ func classifyOoklaVersion(_ output: String) -> OoklaVersionKind {
     return .unknown
 }
 
-func resolveOoklaStatus(candidates: [OoklaCandidate], brewPresent: Bool, deprecatedSpeedtestCLI: Bool) -> OoklaSetupStatus {
+func resolveOoklaStatus(candidates: [OoklaCandidate], brewPresent: Bool, deprecatedSpeedtestCLI: Bool, termsAccepted: Bool = false) -> OoklaSetupStatus {
     for candidate in candidates where candidate.isExecutable {
         switch classifyOoklaVersion(candidate.versionOutput ?? "") {
-        case .official: return .ready(path: candidate.path)
+        case .official: return termsAccepted ? .ready(path: candidate.path) : .needsTerms(path: candidate.path)
         case .deprecated: continue
         case .unknown: continue
         }
@@ -44,9 +46,11 @@ func ooklaInstallCommands(hasBrew: Bool, removeDeprecated: Bool) -> [String] {
 }
 
 func ooklaTerminalScript(commands: [String], runSpeedtest: Bool = true) -> String {
-    var lines = ["#!/bin/bash", "set -e", ""] + commands
+    var lines = ["#!/bin/bash", "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"", ""] + commands
     if !commands.isEmpty { lines += ["", "echo \"Installation finished. Run speedtest and review Ookla's terms when prompted.\""] }
-    if runSpeedtest { lines += ["speedtest"] }
+    if runSpeedtest {
+        lines += ["", "speedtest", "speedtest_status=$?", "if [[ $speedtest_status -ne 0 ]]; then echo \"speedtest exited with status $speedtest_status; review the output above.\"; fi"]
+    }
     lines += ["", "echo \"You can close this window when finished.\"", "read -n 1 -s -r -p \"Press any key to close…\""]
     return lines.joined(separator: "\n") + "\n"
 }
@@ -55,11 +59,25 @@ func openOoklaTerminal(commands: [String]) {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SpeedTest-\(UUID().uuidString)", isDirectory: true)
     do {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let script = directory.appendingPathComponent("Install Ookla Speedtest.command")
+        let name = commands.isEmpty ? "Review Ookla Terms.command" : "Install Ookla Speedtest.command"
+        let script = directory.appendingPathComponent(name)
         try ooklaTerminalScript(commands: commands).write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         NSWorkspace.shared.open(script)
     } catch { NSLog("Could not open Ookla setup terminal: %@", error.localizedDescription) }
+}
+
+func ooklaTermsAccepted(_ data: Data) -> Bool {
+    guard let object = try? JSONSerialization.jsonObject(with: data),
+          let root = object as? [String: Any],
+          let settings = root["Settings"] as? [String: Any],
+          let license = settings["LicenseAccepted"] as? String else { return false }
+    return !license.isEmpty
+}
+
+func ooklaTermsAccepted(at url: URL, fileManager: FileManager = .default) -> Bool {
+    guard let data = try? Data(contentsOf: url) else { return false }
+    return ooklaTermsAccepted(data)
 }
 
 let ooklaDownloadURL = URL(string: "https://install.speedtest.net/app/cli/ookla-speedtest-1.3.0-macosx-universal.tgz")!

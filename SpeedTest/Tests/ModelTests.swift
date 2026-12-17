@@ -31,9 +31,9 @@ import Foundation
         check(model.engine == .ookla, "Selecting current engine is a no-op")
         check(preferences.string(forKey: "engine") == "sentinel", "No-op selection does not persist")
         model.loadPreview()
-        model.selectEngine(.apple)
-        check(model.engine == .apple, "Selecting other engine switches")
-        check(preferences.string(forKey: "engine") == "apple", "Selecting other engine persists preference")
+        model.selectEngine(.ookla)
+        check(model.engine == .ookla, "Selecting other engine switches")
+        check(preferences.string(forKey: "engine") == "sentinel", "Preview engine selection does not persist preference")
         check(model.phase == .ready && !model.hasResults && model.samples.isEmpty && model.download == nil,
               "Selecting other engine clears stale results")
         print("Passed \(assertions) engine switch checks.")
