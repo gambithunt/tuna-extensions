@@ -6,7 +6,11 @@ TARGET="$HOME/Library/Application Support/Tuna/ExtensionsDev/SpeedTestExtension.
 if [[ ! -d "$SOURCE" ]]; then printf 'Build the extension first using build.sh.\n'; exit 1; fi
 codesign --verify --deep --strict "$SOURCE"
 mkdir -p "$(dirname "$TARGET")"
-if [[ -e "$TARGET" ]]; then mv "$TARGET" "$TARGET.backup-$(date +%Y%m%d-%H%M%S)"; fi
+# Keep only the most recent backup of the previous install.
+if [[ -e "$TARGET" ]]; then
+  for old in "$TARGET".backup-*; do [[ -e "$old" ]] && rm -rf "$old"; done
+  mv "$TARGET" "$TARGET.backup-$(date +%Y%m%d-%H%M%S)"
+fi
 ditto "$SOURCE" "$TARGET"
 if [[ "${1:-}" == "--no-restart" ]]; then
   printf '\nInstalled speedtest. Restart Tuna to load the extension.\n'
