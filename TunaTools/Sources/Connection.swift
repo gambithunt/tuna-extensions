@@ -4,6 +4,7 @@ import Observation
 import Foundation
 import Darwin
 import OSLog
+import Network
 
 // MARK: - Pure parsing and bounded system helpers
 
@@ -236,6 +237,74 @@ public enum ConnectionCopy {
     }
 }
 
+// MARK: - Network path changes
+
+public enum ConnectionPathStatus: String, Sendable, Equatable {
+    case satisfied
+    case unsatisfied
+    case requiresConnection
+    case unknown
+}
+
+public struct PathSignature: Sendable, Equatable {
+    public let status: ConnectionPathStatus
+    public let interfaceTypes: Set<String>
+    public let interfaceNames: Set<String>
+    public let isExpensive: Bool
+    public let isConstrained: Bool
+
+    public init(status: ConnectionPathStatus, interfaceTypes: Set<String> = [], interfaceNames: Set<String> = [], isExpensive: Bool = false, isConstrained: Bool = false) {
+        self.status = status
+        self.interfaceTypes = interfaceTypes
+        self.interfaceNames = interfaceNames
+        self.isExpensive = isExpensive
+        self.isConstrained = isConstrained
+    }
+
+    public init(path: NWPath) {
+        switch path.status {
+        case .satisfied: status = .satisfied
+        case .unsatisfied: status = .unsatisfied
+        case .requiresConnection: status = .requiresConnection
+        @unknown default: status = .unknown
+        }
+        let types: [(NWInterface.InterfaceType, String)] = [
+            (.wifi, "wifi"), (.wiredEthernet, "wiredEthernet"), (.cellular, "cellular"),
+            (.loopback, "loopback"), (.other, "other")
+        ]
+        interfaceTypes = Set(types.compactMap { path.usesInterfaceType($0.0) ? $0.1 : nil })
+        interfaceNames = Set(path.availableInterfaces.map(\.name))
+        isExpensive = path.isExpensive
+        isConstrained = path.isConstrained
+    }
+}
+
+public func shouldRefresh(old: PathSignature?, new: PathSignature) -> Bool {
+    guard let old else { return false }
+    return old != new
+}
+
+@MainActor public final class ConnectionDebouncer {
+    private var task: Task<Void, Never>?
+
+    public init() {}
+
+    public func schedule(after delay: Duration = .seconds(1), _ operation: @escaping @MainActor () -> Void) {
+        task?.cancel()
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            operation()
+            self?.task = nil
+        }
+    }
+
+    public func cancel() {
+        task?.cancel()
+        task = nil
+    }
+}
+
 // MARK: - Model
 
 
@@ -249,7 +318,14 @@ public enum ConnectionCopy {
     public var copiedTarget: String?
     public var notice: GlassNotice?
     public var selectedRow: Int?
+    public private(set) var networkChangeMessage: String?
+    public private(set) var isOffline = false
     private var noticeTask: Task<Void, Never>?
+    private var networkChangeTask: Task<Void, Never>?
+    private let networkDebouncer = ConnectionDebouncer()
+    private var pathMonitor: NWPathMonitor?
+    private var lastPathSignature: PathSignature?
+    private var receivedInitialPath = false
     private var copyFeedbackTask: Task<Void, Never>?
     /// Test/host injection point; production uses the HTTPS provider below.
     public var publicIPProvider: (@Sendable () async throws -> String)?
@@ -258,11 +334,70 @@ public enum ConnectionCopy {
 
     public init() {}
     public func start() { cancel(); generation += 1; let token = generation
+        isOffline = false
         publicIP = nil; gateway = nil; routeInterface = nil; interfaces = []
         for check in ConnectionCheck.allCases { checks[check] = ConnectionCheckResult(status: .running, detail: "Checking…", timestamp: nil) }
         tasks = [Task { await self.runInterface(token) }, Task { await self.runRoute(token) }, Task { await self.runPublicIP(token) }, Task { await self.runDNS(token) }, Task { await self.runPings(token) }]
     }
     public func cancel() { generation += 1; tasks.forEach { $0.cancel() }; tasks.removeAll(); ConnectionDiagnostics.cancelProcesses() }
+
+    public func startPathMonitoring() {
+        stopPathMonitoring()
+        receivedInitialPath = false
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            let signature = PathSignature(path: path)
+            Task { @MainActor [weak self] in self?.handlePathUpdate(signature) }
+        }
+        monitor.start(queue: DispatchQueue(label: "connection.path-monitor", qos: .utility))
+    }
+
+    public func stopPathMonitoring() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        networkDebouncer.cancel()
+        networkChangeTask?.cancel()
+        networkChangeTask = nil
+        lastPathSignature = nil
+        receivedInitialPath = false
+    }
+
+    private func handlePathUpdate(_ signature: PathSignature) {
+        if !receivedInitialPath {
+            receivedInitialPath = true
+            lastPathSignature = signature
+            if signature.status == .unsatisfied { setOfflineState() }
+            return
+        }
+        let changed = shouldRefresh(old: lastPathSignature, new: signature)
+        lastPathSignature = signature
+        guard changed else { return }
+        if signature.status == .unsatisfied { setOfflineState() }
+        networkDebouncer.schedule { [weak self] in
+            self?.refreshForNetworkChange(signature)
+        }
+    }
+
+    private func refreshForNetworkChange(_ signature: PathSignature) {
+        networkChangeTask?.cancel()
+        networkChangeMessage = signature.status == .unsatisfied ? "Offline" : "Network changed · updated"
+        networkChangeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.networkChangeMessage = nil
+        }
+        if signature.status == .unsatisfied { setOfflineState() } else { start() }
+    }
+
+    private func setOfflineState() {
+        cancel()
+        isOffline = true
+        publicIP = nil; gateway = nil; routeInterface = nil; interfaces = []
+        for check in ConnectionCheck.allCases {
+            checks[check] = ConnectionCheckResult(status: .failure, detail: "Offline", timestamp: Date())
+        }
+    }
     private func accept(_ token: Int) -> Bool { token == generation }
     private func finish(_ check: ConnectionCheck, _ status: ConnectionCheckStatus, _ detail: String, _ token: Int) { guard accept(token) else { return }; checks[check] = ConnectionCheckResult(status: status, detail: detail, timestamp: Date()) }
     private func runInterface(_ t: Int) async { let value = await Task.detached { ConnectionDiagnostics.inspectInterfaces() }.value; guard accept(t) else { return }; interfaces = value; finish(.interface, value.isEmpty ? .failure : .success, value.isEmpty ? "No active non-loopback interface" : value.map { "\($0.name): " + $0.addresses.map(\.address).joined(separator: ", ") }.joined(separator: " · "), t) }
@@ -359,7 +494,7 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
 
 @MainActor public final class ConnectionWindow: NSObject, NSWindowDelegate {
     private static var current: ConnectionWindow?; private let window: NSWindow; private let model = ConnectionModel(); private var escapeMonitor: Any?
-    public static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.start() } }
+    public static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.startPathMonitoring(); controller.model.start() } }
     private override init() {
         let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 660), styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window = panel
@@ -417,7 +552,7 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
     private func place(on screen: NSScreen?) { if let screen { let r = screen.visibleFrame; window.setFrameOrigin(NSPoint(x: r.midX - window.frame.width / 2, y: r.midY - window.frame.height / 2)) } }
     private func front() { NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless() }
     public func windowDidResize(_ notification: Notification) { GlassChromeWindow.invalidateShadow(window) }
-    public func windowWillClose(_ notification: Notification) { model.cancel(); model.selectedRow = nil; if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
+    public func windowWillClose(_ notification: Notification) { model.stopPathMonitoring(); model.cancel(); model.selectedRow = nil; if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
 }
 
 @available(macOS 26.0, *)
@@ -457,6 +592,7 @@ public struct ConnectionView: View {
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.78), value: model.notice)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25), value: model.networkChangeMessage)
     }
 
     private var header: some View {
@@ -464,6 +600,12 @@ public struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("connection").font(.system(size: 24, weight: .semibold, design: .rounded))
                 Text("A focused snapshot of this Mac’s network path.").font(.caption).foregroundStyle(.secondary)
+                if let message = model.networkChangeMessage {
+                    Text(message)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(model.isOffline ? .red : .secondary)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                }
             }
             Spacer()
             HStack(spacing: 6) {

@@ -76,6 +76,15 @@ struct ConnectionTests {
         check(ConnectionCopy.rowValue(for: .gateway, result: ConnectionCheckResult(status: .running, detail: "Checking…")) == nil, "running row is unavailable")
         check(ConnectionCopy.rowValue(for: .gateway, result: ConnectionCheckResult(status: .success, detail: "—")) == nil, "dash row is unavailable")
 
+        let connectedPath = PathSignature(status: .satisfied, interfaceTypes: ["wifi"], interfaceNames: ["en0"])
+        check(!shouldRefresh(old: nil, new: connectedPath), "initial path callback is ignored")
+        check(!shouldRefresh(old: connectedPath, new: connectedPath), "unchanged path does not refresh")
+        check(shouldRefresh(old: connectedPath, new: PathSignature(status: .unsatisfied, interfaceTypes: ["wifi"], interfaceNames: ["en0"])), "status change refreshes")
+        check(shouldRefresh(old: connectedPath, new: PathSignature(status: .satisfied, interfaceTypes: ["wifi"], interfaceNames: ["en1"])), "interface name change refreshes")
+        check(shouldRefresh(old: connectedPath, new: PathSignature(status: .satisfied, interfaceTypes: ["wiredEthernet"], interfaceNames: ["en0"])), "interface type change refreshes")
+        check(shouldRefresh(old: connectedPath, new: PathSignature(status: .satisfied, interfaceTypes: ["wifi"], interfaceNames: ["en0"], isExpensive: true)), "expensive path change refreshes")
+        check(shouldRefresh(old: connectedPath, new: PathSignature(status: .satisfied, interfaceTypes: ["wifi"], interfaceNames: ["en0"], isConstrained: true)), "constrained path change refreshes")
+
         let model = ConnectionModel()
         model.start()
         model.cancel()
