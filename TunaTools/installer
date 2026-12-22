@@ -26,4 +26,9 @@ printf 'Restarting Tuna to load the extension.\n'
 osascript -e 'tell application "Tuna" to quit'
 # Wait for Tuna to finish quitting; relaunching too early fails with error -600.
 for _ in $(seq 1 50); do pgrep -xq Tuna || break; sleep 0.2; done
-open -a Tuna
+# macOS can still refuse for a moment after the process is gone, so retry.
+for attempt in $(seq 1 10); do
+  if open -a Tuna 2>/dev/null; then break; fi
+  if [[ "$attempt" == 10 ]]; then printf 'Installed, but Tuna did not reopen. Open it yourself.\n' >&2; exit 1; fi
+  sleep 1
+done
