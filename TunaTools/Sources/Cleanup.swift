@@ -346,15 +346,15 @@ struct CleanupView: View {
     var body: some View {
         HStack(alignment: .lastTextBaseline) {
             Text(ToolFormat.bytes(model.tickedBytes)).font(.system(size: 38, weight: .light, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-            Text("selected").foregroundStyle(.secondary)
+            Text("selected").foregroundStyle(.glassSecondary)
             Spacer()
-            if model.isScanning { ProgressView().controlSize(.small); Text("Measuring…").font(.caption).foregroundStyle(.secondary) }
-            else { Text("\(ToolFormat.bytes(freeSpace)) free on this Mac").font(.caption).foregroundStyle(.secondary) }
+            if model.isScanning { ProgressView().controlSize(.small); Text("Measuring…").font(.caption).foregroundStyle(.glassSecondary) }
+            else { Text("\(ToolFormat.bytes(freeSpace)) free on this Mac").font(.caption).foregroundStyle(.glassSecondary) }
         }.frame(height: 46)
         ToolList(selected: model.selectedID, height: 366) { ForEach(model.rows) { row($0).id($0.id) } }
-            .overlay { if model.rows.isEmpty { if model.isScanning { ProgressView() } else { Text("Nothing to clean up.").foregroundStyle(.secondary) } } }
+            .overlay { if model.rows.isEmpty { if model.isScanning { ProgressView() } else { Text("Nothing to clean up.").foregroundStyle(.glassSecondary) } } }
         Label("Never touched: Docker volumes, Xcode archives, simulators, and folders with files saved in git", systemImage: "lock.fill")
-            .font(.caption).foregroundStyle(.secondary).padding(.leading, 4)
+            .font(.caption).foregroundStyle(.glassSecondary).padding(.leading, 4)
         if model.confirming {
             ToolConfirm(title: "Delete \(ToolFormat.bytes(model.tickedBytes))?", detail: "\(model.ticked.count) \(model.ticked.count == 1 ? "item" : "items"), deleted straight away and not moved to the Trash.", action: "Delete",
                         cancel: { model.confirming = false }, confirm: model.deleteTicked)
@@ -377,13 +377,13 @@ struct CleanupView: View {
                 checkbox(model.tick(category))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(category.title).font(.system(size: 13, weight: .semibold))
-                    Text(category.cost).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(category.cost).font(.caption).foregroundStyle(.glassSecondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if count > 1 {
                     Button { if model.expanded.contains(category) { model.expanded.remove(category) } else { model.expanded.insert(category) } } label: {
                         HStack(spacing: 4) { Text("\(count)"); Image(systemName: "chevron.right").rotationEffect(.degrees(model.expanded.contains(category) ? 90 : 0)) }.font(.caption).padding(6).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Show \(count) items")
+                    }.buttonStyle(.plain).foregroundStyle(.glassSecondary).accessibilityLabel("Show \(count) items")
                 }
                 Text(ToolFormat.bytes(model.bytes(category))).font(.system(size: 13, weight: .semibold)).monospacedDigit().frame(width: 80, alignment: .trailing)
             }
@@ -394,7 +394,7 @@ struct CleanupView: View {
                 checkbox(model.ticked.contains(item.id) ? .all : .none)
                 Text(verbatim: item.title).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).help(item.path ?? item.title)
                 Spacer(minLength: 8)
-                Text(item.bytes.map(ToolFormat.bytes) ?? "…").font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                Text(item.bytes.map(ToolFormat.bytes) ?? "…").font(.system(size: 12)).monospacedDigit().foregroundStyle(.glassSecondary)
             }
             .padding(.horizontal, 12).padding(.vertical, 6).toolRow(selected: selected, radius: 10).padding(.leading, 30)
             .onTapGesture { model.selectedID = row.id; model.toggle(row) }
@@ -402,7 +402,7 @@ struct CleanupView: View {
     }
     private func checkbox(_ tick: CleanTick) -> some View {
         Image(systemName: tick == .all ? "checkmark.square.fill" : tick == .some ? "minus.square.fill" : "square")
-            .font(.system(size: 18)).foregroundStyle(tick == .none ? Color.secondary : .teal)
+            .font(.system(size: 18)).foregroundStyle(tick == .none ? Color.glassSecondary : .teal)
             .accessibilityLabel(tick == .all ? "Ticked" : tick == .some ? "Partly ticked" : "Not ticked")
     }
 }

@@ -256,10 +256,10 @@ struct StorageView: View {
                 Image(systemName: drive.isStartup ? "internaldrive" : drive.isNetwork ? "externaldrive.connected.to.line.below" : "externaldrive").font(.system(size: 20)).foregroundStyle(color).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: drive.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(drive.kind).font(.caption).foregroundStyle(.secondary)
+                    Text(drive.kind).font(.caption).foregroundStyle(.glassSecondary)
                 }.frame(width: 180, alignment: .leading)
                 ToolBar(fraction: drive.usedFraction, color: color)
-                Text("\(ToolFormat.bytes(drive.free)) free of \(ToolFormat.bytes(drive.total))").font(.caption).monospacedDigit().foregroundStyle(.secondary).frame(width: 170, alignment: .trailing)
+                Text("\(ToolFormat.bytes(drive.free)) free of \(ToolFormat.bytes(drive.total))").font(.caption).monospacedDigit().foregroundStyle(.glassSecondary).frame(width: 170, alignment: .trailing)
             }
             if selected { details(drive) }
         }
@@ -270,7 +270,7 @@ struct StorageView: View {
     @ViewBuilder private func details(_ drive: Drive) -> some View {
         if model.testing == drive.id {
             VStack(alignment: .leading, spacing: 8) {
-                Text(model.progress < 0.5 ? "Writing a temporary file…" : "Reading it back…").font(.caption).foregroundStyle(.secondary)
+                Text(model.progress < 0.5 ? "Writing a temporary file…" : "Reading it back…").font(.caption).foregroundStyle(.glassSecondary)
                 ProgressView(value: min(model.progress, 1)).tint(.teal)
             }
         } else if let speed = model.speeds[drive.id] {
@@ -283,7 +283,7 @@ struct StorageView: View {
                         HStack(spacing: 10) {
                             Text(format.name).frame(width: 170, alignment: .leading)
                             ToolBar(fraction: format.rate / max(speed.write, 1), color: ok ? .teal : .orange)
-                            Text("\(Int(format.rate)) MB/s").foregroundStyle(.secondary).frame(width: 66, alignment: .trailing)
+                            Text("\(Int(format.rate)) MB/s").foregroundStyle(.glassSecondary).frame(width: 66, alignment: .trailing)
                             Text(ok ? "Fine" : speed.write > format.rate ? "Tight" : "Too slow").fontWeight(.semibold).foregroundStyle(ok ? .teal : .orange).frame(width: 58, alignment: .leading)
                         }.font(.system(size: 11)).monospacedDigit()
                     }
@@ -298,7 +298,7 @@ struct StorageView: View {
     private func number(_ title: String, _ value: Double, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.caption.weight(.medium)).foregroundStyle(color)
-            HStack(alignment: .firstTextBaseline, spacing: 4) { Text("\(Int(value))").font(.system(size: 28, weight: .medium, design: .rounded)).monospacedDigit(); Text("MB/s").font(.caption2).foregroundStyle(.secondary) }
+            HStack(alignment: .firstTextBaseline, spacing: 4) { Text("\(Int(value))").font(.system(size: 28, weight: .medium, design: .rounded)).monospacedDigit(); Text("MB/s").font(.caption2).foregroundStyle(.glassSecondary) }
         }
     }
 }

@@ -2,25 +2,12 @@ import AppKit
 import SwiftUI
 
 enum GlassChromeMetrics {
-    static let ring: CGFloat = 12
-    static let innerRadius: CGFloat = 30
-    static var outerRadius: CGFloat { innerRadius + ring }
+    static let radius: CGFloat = 30
 }
 
-/// The even band between the outer and inner outlines. It leaves the middle
-/// empty so the clear glass never sits behind the frosted panel.
-struct GlassRing: Shape {
-    func path(in rect: CGRect) -> Path {
-        let outer = RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous).path(in: rect)
-        let inner = RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous)
-            .path(in: rect.insetBy(dx: GlassChromeMetrics.ring, dy: GlassChromeMetrics.ring))
-        return outer.subtracting(inner)
-    }
-}
-
-/// The shared window chrome for every extension window: a lightly shaded
-/// clear Liquid Glass ring with the same even margin on every side, wrapped concentrically around
-/// a slightly darkened frosted panel that keeps the content readable.
+/// The shared window chrome for every extension window: one sheet of clear
+/// Liquid Glass over a thin blur, so the desktop glows through softly without
+/// its text or edges competing with the content.
 struct GlassChrome<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
@@ -30,31 +17,30 @@ struct GlassChrome<Content: View>: View {
         self.content = content()
     }
 
-    /// Enough shade to tie the rim to the panel and the dark window outline, while the desktop still bends through it.
-    private var ringTint: Color { .black.opacity(colorScheme == .dark ? 0.3 : 0.1) }
-    private var panelTint: Color { .black.opacity(colorScheme == .dark ? 0.28 : 0.06) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: GlassChromeMetrics.radius, style: .continuous) }
+    private var tint: Color { .black.opacity(colorScheme == .dark ? 0.32 : 0.04) }
 
     var body: some View {
         GlassEffectContainer(spacing: 16) {
             content
                 .background {
-                    if reduceTransparency {
-                        RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous)
-                            .fill(Color(nsColor: .windowBackgroundColor))
-                    }
+                    if reduceTransparency { shape.fill(Color(nsColor: .windowBackgroundColor)) } else { shape.fill(.ultraThinMaterial) }
                 }
-                .glassEffect(.regular.tint(panelTint), in: RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous))
+                .glassEffect(.clear.tint(tint), in: shape)
         }
-        .padding(GlassChromeMetrics.ring)
-        .background {
-            // Outside the container, so the ring's glass can't merge with the panel's.
-            if reduceTransparency {
-                RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous)
-                    .fill(Color(nsColor: .windowBackgroundColor))
-            } else {
-                Color.clear.glassEffect(.clear.tint(ringTint), in: GlassRing())
-            }
-        }
+    }
+}
+
+/// Label shades for text on the window glass. The glass is light over a white
+/// page, so these are stronger than the system's secondary and tertiary.
+extension ShapeStyle where Self == Color {
+    static var glassSecondary: Color { glassInk(dark: 0.82, light: 0.64) }
+    static var glassTertiary: Color { glassInk(dark: 0.68, light: 0.54) }
+
+    private static func glassInk(dark: CGFloat, light: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: dark) : NSColor(white: 0, alpha: light)
+        })
     }
 }
 
@@ -75,13 +61,13 @@ enum GlassChromeWindow {
         applyRoundedContentLayer(to: window)
     }
 
-    /// Keep the AppKit backing view transparent and shaped like the outer glass
+    /// Keep the AppKit backing view transparent and shaped like the glass
     /// so the borderless window shadow cannot fall back to a rectangular frame.
     static func applyRoundedContentLayer(to window: NSWindow) {
         guard let contentView = window.contentView else { return }
         contentView.wantsLayer = true
         contentView.layer?.backgroundColor = NSColor.clear.cgColor
-        contentView.layer?.cornerRadius = GlassChromeMetrics.outerRadius
+        contentView.layer?.cornerRadius = GlassChromeMetrics.radius
         contentView.layer?.cornerCurve = .continuous
         contentView.layer?.masksToBounds = true
         window.invalidateShadow()
@@ -103,7 +89,7 @@ enum GlassChromeWindow {
     }
 
     /// Size the window exactly to the hosting view's fitting size so the window
-    /// bounds equal the outer glass ring bounds, then center it.
+    /// bounds equal the glass bounds, then center it.
     @MainActor
     static func size(_ window: NSWindow, to hosting: NSViewController) {
         window.contentViewController = hosting

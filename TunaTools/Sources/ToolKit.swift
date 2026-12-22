@@ -247,7 +247,7 @@ struct ToolHeader<Trailing: View>: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 24, weight: .semibold, design: .rounded))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.glassSecondary).lineLimit(1)
             }
             Spacer()
             trailing
@@ -296,7 +296,7 @@ struct ToolConfirm: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.caption).foregroundStyle(.glassSecondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Button("Cancel", action: cancel).buttonStyle(.glass)
@@ -313,7 +313,7 @@ extension View {
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    func toolHints() -> some View { font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
+    func toolHints() -> some View { font(.caption2).foregroundStyle(.glassTertiary).lineLimit(1) }
 }
 
 /// Keeps the keyboard selection visible in a scrolling list.

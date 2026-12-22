@@ -24,6 +24,7 @@ import SwiftUI
         backdrop.level = .screenSaver  // above notifications and the app switcher
         window.level = .screenSaver
         backdrop.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         try? await Task.sleep(for: .milliseconds(900))

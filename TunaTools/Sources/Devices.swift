@@ -278,7 +278,7 @@ struct DevicesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.glassSecondary)
                 TextField("Filter name or address", text: $model.search).textFieldStyle(.plain).focused($searching)
                 if model.isScanning { ProgressView().controlSize(.small) }
             }
@@ -287,7 +287,7 @@ struct DevicesView: View {
                 ScrollView { LazyVStack(spacing: 6) { ForEach(model.filtered) { row($0).id($0.id) } }.padding(1) }
                     .onChange(of: model.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
             }
-            .overlay { if model.filtered.isEmpty { Text(model.isScanning ? "Looking for devices…" : "No devices found.").foregroundStyle(.secondary) } }
+            .overlay { if model.filtered.isEmpty { Text(model.isScanning ? "Looking for devices…" : "No devices found.").foregroundStyle(.glassSecondary) } }
             if model.isRestricted {
                 HStack {
                     Label("macOS is hiding some devices. Allow Tuna under Local Network, then scan again.", systemImage: "lock.fill").font(.caption).foregroundStyle(.orange)
@@ -308,7 +308,7 @@ struct DevicesView: View {
                     Text(verbatim: device.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     if device.isNew { Text("New").font(.caption2.weight(.semibold)).foregroundStyle(.green) }
                 }
-                Text(verbatim: device.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: device.detail).font(.caption).foregroundStyle(.glassSecondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             if selected {

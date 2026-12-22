@@ -138,7 +138,7 @@ struct VideoPromptView: View {
                             if let detail = model.info?.length ?? (model.loading ? "Reading video…" : nil) {
                                 GridRow {
                                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]).accessibilityHidden(true)
-                                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                                    Text(detail).font(.caption).foregroundStyle(.glassSecondary)
                                 }
                             }
                         }
@@ -148,7 +148,7 @@ struct VideoPromptView: View {
                     .padding(contentInset)
                     .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
                 } else {
-                    Text("Choose a screen recording to begin.").foregroundStyle(.secondary)
+                    Text("Choose a screen recording to begin.").foregroundStyle(.glassSecondary)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     if let report = model.report {
@@ -165,7 +165,7 @@ struct VideoPromptView: View {
                     } else if let destination = model.destination, model.info != nil {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Saves next to the recording")
-                                .font(.body).foregroundStyle(.secondary)
+                                .font(.body).foregroundStyle(.glassSecondary)
                             Text((destination.path as NSString).abbreviatingWithTildeInPath)
                                 .font(.callout.monospaced())
                                 .lineLimit(1)

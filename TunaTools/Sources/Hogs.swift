@@ -320,10 +320,10 @@ struct HogsView: View {
     }
     private func stat(_ title: String, _ value: String, _ unit: String, _ color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(.glassSecondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value).font(.system(size: 22, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(color)
-                Text(unit).font(.caption2).foregroundStyle(.secondary)
+                Text(unit).font(.caption2).foregroundStyle(.glassSecondary)
             }.lineLimit(1).minimumScaleFactor(0.7)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 18)
     }
@@ -334,21 +334,21 @@ struct HogsView: View {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: group.appPath ?? group.processes[0].path)).resizable().frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                    Text(group.detail).font(.caption).foregroundStyle(.secondary)
+                    Text(group.detail).font(.caption).foregroundStyle(.glassSecondary)
                 }.frame(width: 190, alignment: .leading)
                 ToolBar(fraction: value(group) / max(top, 0.1), color: group.isProtected ? .gray : model.sort == .memory ? .teal : .orange)
                 Text(ToolFormat.memory(group.memory)).fontWeight(model.sort == .memory ? .semibold : .regular).frame(width: 76, alignment: .trailing)
                 Text(ToolFormat.percent(group.cpu)).fontWeight(model.sort == .cpu ? .semibold : .regular).frame(width: 60, alignment: .trailing)
-                Image(systemName: group.isProtected ? "lock.fill" : "chevron.right").font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 12)
+                Image(systemName: group.isProtected ? "lock.fill" : "chevron.right").font(.system(size: 10)).foregroundStyle(.glassSecondary).frame(width: 12)
                     .rotationEffect(.degrees(!group.isProtected && model.expandedID == group.id ? 90 : 0))
             }.font(.system(size: 12)).monospacedDigit()
             if model.expandedID == group.id {
                 VStack(spacing: 4) {
                     ForEach(group.processes.prefix(8), id: \.pid) { process in
-                        HStack { Text(process.name).lineLimit(1).truncationMode(.middle); Text("PID \(String(process.pid))").foregroundStyle(.tertiary); Spacer(); Text(ToolFormat.memory(process.memory)); Text(ToolFormat.percent(process.cpu)).frame(width: 60, alignment: .trailing) }
+                        HStack { Text(process.name).lineLimit(1).truncationMode(.middle); Text("PID \(String(process.pid))").foregroundStyle(.glassTertiary); Spacer(); Text(ToolFormat.memory(process.memory)); Text(ToolFormat.percent(process.cpu)).frame(width: 60, alignment: .trailing) }
                     }
                     if group.processes.count > 8 { Text("and \(group.processes.count - 8) smaller").frame(maxWidth: .infinity, alignment: .leading) }
-                }.font(.caption).foregroundStyle(.secondary).monospacedDigit().padding(.leading, 42).padding(.trailing, 24)
+                }.font(.caption).foregroundStyle(.glassSecondary).monospacedDigit().padding(.leading, 42).padding(.trailing, 24)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9).toolRow(selected: selected)

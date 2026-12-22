@@ -625,11 +625,11 @@ public struct ConnectionView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("connection").font(.system(size: 24, weight: .semibold, design: .rounded))
-                Text(model.tab == .connection ? "A focused snapshot of this Mac’s network path." : "\(model.devices.devices.count) devices on this network.").font(.caption).foregroundStyle(.secondary)
+                Text(model.tab == .connection ? "A focused snapshot of this Mac’s network path." : "\(model.devices.devices.count) devices on this network.").font(.caption).foregroundStyle(.glassSecondary)
                 if let message = model.networkChangeMessage {
                     Text(message)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(model.isOffline ? .red : .secondary)
+                        .foregroundStyle(model.isOffline ? .red : .glassSecondary)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -667,7 +667,7 @@ public struct ConnectionView: View {
                     Circle().fill(tint.opacity(0.16)).frame(width: 24, height: 24)
                     Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
                 }
-                Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(.caption).foregroundStyle(.glassSecondary).lineLimit(1)
                 Spacer(minLength: 4)
                 keycap(String(key))
                 Button { model.copySummary(key) } label: {
@@ -682,7 +682,7 @@ public struct ConnectionView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
-                .foregroundStyle(available ? .primary : .secondary)
+                .foregroundStyle(available ? Color.primary : .glassSecondary)
         }
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -711,7 +711,7 @@ public struct ConnectionView: View {
             }
             Spacer(minLength: 8)
             if let date = result.timestamp {
-                Text(date, style: .time).font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
+                Text(date, style: .time).font(.caption2).foregroundStyle(.glassTertiary).monospacedDigit()
             }
             Button { model.copyRow(check) } label: {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc").frame(width: 14, height: 14)
@@ -739,7 +739,7 @@ public struct ConnectionView: View {
         case .success: return .green
         case .running: return .orange
         case .failure: return .red
-        case .idle: return Color(nsColor: .secondaryLabelColor)
+        case .idle: return .glassSecondary
         }
     }
 
@@ -760,20 +760,20 @@ public struct ConnectionView: View {
                 .font(.system(.caption, design: .rounded).weight(.semibold))
                 .monospacedDigit()
                 .foregroundColor(.primary)
-            let restText = Text(" · " + rest).font(.caption).foregroundColor(.secondary)
+            let restText = Text(" · " + rest).font(.caption).foregroundColor(.glassSecondary)
             return Text("\(latencyText)\(restText)")
         }
-        return Text(detail).font(.caption).foregroundColor(.secondary)
+        return Text(detail).font(.caption).foregroundColor(.glassSecondary)
     }
 
     private var footer: some View {
         HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Public IP uses HTTPS via api.ipify.org. Ping tests use at most 3 packets; no network settings are changed.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.glassTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Tab devices · 1–4 copy a card · ↑↓ select · ↩ copy · ⌘C copy report · R refresh")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.glassTertiary)
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
@@ -790,7 +790,7 @@ public struct ConnectionView: View {
     private func keycap(_ key: String) -> some View {
         Text(key)
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.glassSecondary)
             .frame(minWidth: 18, minHeight: 18)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(0.12), lineWidth: 1))

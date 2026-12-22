@@ -249,7 +249,7 @@ struct MediaView: View {
             if model.isLoading { ProgressView() } else {
                 Image(systemName: "film.stack").font(.system(size: 38)).foregroundStyle(.teal)
                 Text("Drop a clip here, or press Return to choose one").font(.system(size: 14, weight: .medium))
-                Text(model.message ?? "You can also select a file in Tuna and choose Inspect Media.").font(.caption).foregroundStyle(model.message == nil ? Color.secondary : .orange).multilineTextAlignment(.center).frame(maxWidth: 420)
+                Text(model.message ?? "You can also select a file in Tuna and choose Inspect Media.").font(.caption).foregroundStyle(model.message == nil ? Color.glassSecondary : .orange).multilineTextAlignment(.center).frame(maxWidth: 420)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -261,13 +261,13 @@ struct MediaView: View {
             ZStack(alignment: .bottomLeading) {
                 RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.35))
                 if let picture = model.picture { Image(nsImage: picture).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else { Image(systemName: info.hasVideo ? "film" : "waveform").font(.system(size: 34)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { Image(systemName: info.hasVideo ? "film" : "waveform").font(.system(size: 34)).foregroundStyle(.glassSecondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 if let timecode = info.timecode { Text(timecode).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6)).padding(8) }
             }.frame(width: 250, height: 141).clipShape(RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: info.name).font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(info.path)
-                    Text("\(info.length), \(ToolFormat.bytes(info.size))").font(.caption).foregroundStyle(.secondary)
+                    Text("\(info.length), \(ToolFormat.bytes(info.size))").font(.caption).foregroundStyle(.glassSecondary)
                 }
                 specs(Array(info.specs.prefix(4)), columns: 2)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -278,9 +278,9 @@ struct MediaView: View {
             HStack {
                 if let message = model.message { Text(message).foregroundStyle(.orange).lineLimit(2).help(message) }
                 else if let finished = model.finished { Label((finished as NSString).lastPathComponent, systemImage: "checkmark.circle.fill").foregroundStyle(.teal).lineLimit(1).truncationMode(.middle) }
-                else { Text("Saves next to the original as \((model.choice.destination(info) as NSString).lastPathComponent)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
+                else { Text("Saves next to the original as \((model.choice.destination(info) as NSString).lastPathComponent)").foregroundStyle(.glassSecondary).lineLimit(1).truncationMode(.middle) }
                 Spacer()
-                Text(model.running ? "\(Int(model.progress * 100))%" : model.finished != nil ? "Done" : "").foregroundStyle(.secondary).monospacedDigit()
+                Text(model.running ? "\(Int(model.progress * 100))%" : model.finished != nil ? "Done" : "").foregroundStyle(.glassSecondary).monospacedDigit()
             }.font(.caption)
             ProgressView(value: model.finished != nil ? 1 : model.progress).tint(.teal).opacity(model.running || model.finished != nil ? 1 : 0.25)
         }.padding(12).background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
@@ -296,7 +296,7 @@ struct MediaView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns), alignment: .leading, spacing: 9) {
             ForEach(rows, id: \.0) { row in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.0).font(.caption).foregroundStyle(.secondary)
+                    Text(row.0).font(.caption).foregroundStyle(.glassSecondary)
                     Text(row.1).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
@@ -305,10 +305,10 @@ struct MediaView: View {
     private func option(_ output: MediaOutput, _ info: MediaInfo) -> some View {
         let works = output.works(with: info)
         return HStack(spacing: 10) {
-            Text("\(output.rawValue + 1)").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary).frame(width: 18, height: 18).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-            VStack(alignment: .leading, spacing: 2) { Text(output.title).font(.system(size: 13, weight: .semibold)); Text(output.detail).font(.caption).foregroundStyle(.secondary) }
+            Text("\(output.rawValue + 1)").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.glassSecondary).frame(width: 18, height: 18).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+            VStack(alignment: .leading, spacing: 2) { Text(output.title).font(.system(size: 13, weight: .semibold)); Text(output.detail).font(.caption).foregroundStyle(.glassSecondary) }
             Spacer(minLength: 4)
-            Text(works ? "≈ " + ToolFormat.bytes(output.estimate(info)) : "Not available").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(works ? "≈ " + ToolFormat.bytes(output.estimate(info)) : "Not available").font(.caption).foregroundStyle(.glassSecondary).monospacedDigit()
         }
         .padding(.horizontal, 12).padding(.vertical, 9).toolRow(selected: output == model.choice).opacity(works ? (model.running && output != model.choice ? 0.5 : 1) : 0.4)
         .onTapGesture { model.choose(output) }
