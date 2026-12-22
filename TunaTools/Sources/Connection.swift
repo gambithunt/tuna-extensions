@@ -308,7 +308,11 @@ public func shouldRefresh(old: PathSignature?, new: PathSignature) -> Bool {
 // MARK: - Model
 
 
+enum ConnectionTab: String, CaseIterable { case connection = "Connection", devices = "Devices" }
+
 @MainActor @Observable public final class ConnectionModel {
+    var tab = ConnectionTab.connection
+    let devices = DevicesModel()
     public var checks = Dictionary(uniqueKeysWithValues: ConnectionCheck.allCases.map { ($0, ConnectionCheckResult()) })
     public var interfaces: [ConnectionInterfaceInfo] = []
     public var publicIP: String?
@@ -418,6 +422,13 @@ public func shouldRefresh(old: PathSignature?, new: PathSignature) -> Bool {
     private func runPings(_ t: Int) async { let route = await Task.detached { ConnectionDiagnostics.route() }.value; if let gw = route.gateway { let r = await Task.detached { ConnectionDiagnostics.ping(gw) }.value; let p = ConnectionDiagnostics.parsePing(r.0); finish(.gateway, p.received > 0 ? .success : .failure, p.received > 0 ? "\(p.averageMS.map { String(format: "%.1f ms", $0) } ?? "reachable") · \(ConnectionDiagnostics.formatLoss(sent: p.sent, received: p.received))" : "Gateway did not reply", t) } else { finish(.gateway, .failure, "No default route to test", t) }; guard accept(t) else { return }; let interfaces = await Task.detached { ConnectionDiagnostics.inspectInterfaces() }.value; guard interfaces.flatMap(\.addresses).contains(where: { !$0.isIPv6 }) else { finish(.internet, .failure, "IPv4-only probe unavailable on an IPv6-only interface", t); return }; let r = await Task.detached { ConnectionDiagnostics.ping("1.1.1.1") }.value; let p = ConnectionDiagnostics.parsePing(r.0); finish(.internet, p.received > 0 ? .success : .failure, p.received > 0 ? "\(p.averageMS.map { String(format: "%.1f ms", $0) } ?? "reachable") · \(ConnectionDiagnostics.formatLoss(sent: p.sent, received: p.received))" : "1.1.1.1 did not reply", t) }
     public var snapshot: ConnectionSnapshot { ConnectionSnapshot(publicIP: publicIP, interfaces: interfaces, gateway: gateway, routeInterface: routeInterface) }
 
+    func show(_ next: ConnectionTab) {
+        tab = next
+        guard next == .devices else { return }
+        devices.gateway = { [weak self] in self?.gateway }
+        devices.startIfNeeded()
+    }
+
     public func moveSelection(down: Bool) {
         selectedRow = ConnectionSelection.next(selectedRow, count: ConnectionCheck.allCases.count, down: down)
     }
@@ -494,7 +505,8 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
 
 @MainActor public final class ConnectionWindow: NSObject, NSWindowDelegate {
     private static var current: ConnectionWindow?; private let window: NSWindow; private let model = ConnectionModel(); private var escapeMonitor: Any?
-    public static func showFromLauncher() { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.startPathMonitoring(); controller.model.start() } }
+    static func showFromLauncher(tab: ConnectionTab) { let screen = NSApp.keyWindow?.screen ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main; Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); let controller = current ?? ConnectionWindow(); current = controller; controller.place(on: screen); controller.front(); controller.model.startPathMonitoring(); controller.model.start(); controller.model.show(tab) } }
+    public static func showFromLauncher() { showFromLauncher(tab: .connection) }
     private override init() {
         let panel = ConnectionPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 660), styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window = panel
@@ -507,7 +519,13 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
         panel.delegate = self
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.window else { return e }
-            if e.keyCode == 53 { self.window.performClose(nil); return nil }
+            if e.keyCode == 53 {
+                if self.model.tab == .devices, self.model.devices.handle(.escape, typing: true) { return nil }
+                self.window.performClose(nil); return nil
+            }
+            let toolKey = ToolKey(e)
+            if toolKey == .tab { self.model.show(self.model.tab == .connection ? .devices : .connection); return nil }
+            if self.model.tab == .devices { return self.model.devices.handle(toolKey, typing: self.window.firstResponder is NSTextView) ? nil : e }
             // Arrow/Return carry .function/.numericPad; only these explicit modifiers count.
             let flags = e.modifierFlags.intersection([.shift, .option, .control, .command])
             if flags.isEmpty {
@@ -552,7 +570,7 @@ private final class ConnectionPanel: NSPanel { override var canBecomeKey: Bool {
     private func place(on screen: NSScreen?) { if let screen { let r = screen.visibleFrame; window.setFrameOrigin(NSPoint(x: r.midX - window.frame.width / 2, y: r.midY - window.frame.height / 2)) } }
     private func front() { NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless() }
     public func windowDidResize(_ notification: Notification) { GlassChromeWindow.invalidateShadow(window) }
-    public func windowWillClose(_ notification: Notification) { model.stopPathMonitoring(); model.cancel(); model.selectedRow = nil; if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
+    public func windowWillClose(_ notification: Notification) { model.stopPathMonitoring(); model.cancel(); model.devices.cancel(); model.selectedRow = nil; if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }; Self.current = nil }
 }
 
 @available(macOS 26.0, *)
@@ -571,17 +589,25 @@ public struct ConnectionView: View {
         GlassChrome {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                summary
-                VStack(spacing: 8) {
-                    ForEach(Array(ConnectionCheck.allCases.enumerated()), id: \.element) { index, check in
-                        row(check, index: index)
+                // The connection page stays laid out underneath, so both tabs share one window size.
+                VStack(alignment: .leading, spacing: 14) {
+                    summary
+                    VStack(spacing: 8) {
+                        ForEach(Array(ConnectionCheck.allCases.enumerated()), id: \.element) { index, check in
+                            row(check, index: index)
+                        }
                     }
+                    footer
                 }
-                footer
+                .opacity(model.tab == .connection ? 1 : 0)
+                .allowsHitTesting(model.tab == .connection)
+                .accessibilityHidden(model.tab != .connection)
+                .overlay { if model.tab == .devices { DevicesView(model: model.devices) } }
             }
             .padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 22)
         }
         .frame(width: 640)
+        .overlay { if let notice = model.devices.notice.current { GlassNoticeView(notice: notice).id(notice.id).transition(.opacity) } }
         // Outside the GlassEffectContainer: inside it, the popup's glass morphs out of the nearest
         // glass control (the ⌘C button) and appears to fly in from the bottom right.
         .overlay(alignment: .center) {
@@ -599,7 +625,7 @@ public struct ConnectionView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("connection").font(.system(size: 24, weight: .semibold, design: .rounded))
-                Text("A focused snapshot of this Mac’s network path.").font(.caption).foregroundStyle(.secondary)
+                Text(model.tab == .connection ? "A focused snapshot of this Mac’s network path." : "\(model.devices.devices.count) devices on this network.").font(.caption).foregroundStyle(.secondary)
                 if let message = model.networkChangeMessage {
                     Text(message)
                         .font(.caption2.weight(.medium))
@@ -609,8 +635,11 @@ public struct ConnectionView: View {
             }
             Spacer()
             HStack(spacing: 6) {
-                keycap("R")
-                Button { model.start() } label: { Image(systemName: "arrow.clockwise") }
+                Picker("View", selection: Binding(get: { model.tab }, set: { model.show($0) })) {
+                    ForEach(ConnectionTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 190).help("Press Tab to switch")
+                Button { if model.tab == .connection { model.start() } else { model.devices.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.glass)
                     .disabled(model.checks.values.contains { $0.status == .running })
                     .help("Refresh (R or ⌘R)")
@@ -743,7 +772,7 @@ public struct ConnectionView: View {
                 Text("Public IP uses HTTPS via api.ipify.org. Ping tests use at most 3 packets; no network settings are changed.")
                     .font(.caption2).foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("1–4 copy a card · ↑↓ select · ↩ copy · ⌘C copy report · R refresh")
+                Text("Tab devices · 1–4 copy a card · ↑↓ select · ↩ copy · ⌘C copy report · R refresh")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 8)

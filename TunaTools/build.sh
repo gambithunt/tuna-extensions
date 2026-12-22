@@ -21,12 +21,15 @@ fi
 rm -rf "$FRAMEWORK"
 mkdir -p "$BUILD" "$BUILD/module-cache-extension" "$BUILD/module-cache-tests" "$ROOT/Dist" "$FRAMEWORK/Versions/A/Resources"
 ARCH="$(uname -m)"
-COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/../Shared/GlassNotice.swift" "$ROOT/Sources/Ports.swift" "$ROOT/Sources/Connection.swift")
+COMMON=("$ROOT/../Shared/GlassChrome.swift" "$ROOT/../Shared/GlassNotice.swift" "$ROOT/Sources/Ports.swift" "$ROOT/Sources/Connection.swift"
+        "$ROOT/Sources/ToolKit.swift" "$ROOT/Sources/Devices.swift" "$ROOT/Sources/Hogs.swift" "$ROOT/Sources/Cleanup.swift" "$ROOT/Sources/Storage.swift" "$ROOT/Sources/Media.swift"
+        "$ROOT/Sources/VideoPromptEngine.swift" "$ROOT/Sources/VideoPromptWindow.swift")
 EXTENSION_SOURCES=("${COMMON[@]}" "$ROOT/Sources/Extension.swift")
 FLAGS=(-swift-version 5 -target "$ARCH-apple-macosx26.0" -O)
 EXTENSION_FLAGS=("${FLAGS[@]}" -module-cache-path "$BUILD/module-cache-extension")
 TEST_FLAGS=("${FLAGS[@]}" -module-cache-path "$BUILD/module-cache-tests")
 
+"$ROOT/build-video-prompt.sh" "${VIDEO_PROMPT_BUILD_DIR:-$ROOT/../.build/VideoPrompt}" "$FRAMEWORK/Versions/A/Resources"
 xcrun swiftc "${EXTENSION_FLAGS[@]}" -parse-as-library -emit-library -module-name TunaToolsExtension \
   -F "$SDK_PARENT" -framework TunaKit \
   -Xlinker -install_name -Xlinker '@rpath/TunaToolsExtension.framework/Versions/A/TunaToolsExtension' \
@@ -61,6 +64,8 @@ xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$BUILD/modul
 PREVIEW_APP="$ROOT/Dist/TunaTools Preview.app"
 rm -rf "$PREVIEW_APP"
 mkdir -p "$PREVIEW_APP/Contents/MacOS"
+mkdir -p "$PREVIEW_APP/Contents/Resources"
+cp -cR "$FRAMEWORK/Resources/VideoPrompt" "$PREVIEW_APP/Contents/Resources/"
 xcrun swiftc "${TEST_FLAGS[@]}" -module-name TunaToolsPreview "${COMMON[@]}" "$ROOT/Sources/PreviewApp.swift" \
   -o "$PREVIEW_APP/Contents/MacOS/TunaToolsPreview"
 cat > "$PREVIEW_APP/Contents/Info.plist" <<'PLIST'
@@ -77,7 +82,16 @@ PLIST
 codesign --force --sign - --timestamp=none "$PREVIEW_APP"
 xcrun swiftc "${TEST_FLAGS[@]}" -module-name TunaToolsWindowTests "${COMMON[@]}" "$ROOT/Tests/WindowTests.swift" \
   -o "$BUILD/window-tests"
-"$ROOT/test-ports.sh"
-"$ROOT/test-connection.sh"
-"$ROOT/test-ports-fixture.sh"
+# These suites share nothing, so run them side by side and fail if any one fails.
+PIDS=()
+for suite in ports connection tools ports-fixture; do
+  "$ROOT/test-$suite.sh" > "$BUILD/$suite.log" 2>&1 &
+  PIDS+=("$!:$suite")
+done
+FAILED=0
+for entry in "${PIDS[@]}"; do
+  wait "${entry%%:*}" || { FAILED=1; printf 'FAILED: test-%s.sh\n' "${entry#*:}" >&2; }
+  cat "$BUILD/${entry#*:}.log"
+done
+[[ "$FAILED" == 0 ]] || exit 1
 printf 'Built and verified TunaToolsExtension in %s/Dist\n' "$ROOT"

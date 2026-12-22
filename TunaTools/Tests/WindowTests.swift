@@ -7,7 +7,13 @@ import AppKit
         Task { @MainActor in
             await check(title: "ports") { PortsWindow.showFromLauncher() }
             await check(title: "connection") { ConnectionWindow.showFromLauncher() }
-            print("Passed ports and connection focus, borderless window chrome, Escape dismissal, and reopening checks.")
+            await check(title: "connection") { ConnectionWindow.showFromLauncher(tab: .devices) }
+            await check(title: "hogs") { HogsWindow.showFromLauncher() }
+            await check(title: "storage") { StorageWindow.showFromLauncher() }
+            await check(title: "storage") { StorageWindow.showFromLauncher(.cleanup) }
+            await check(title: "media") { MediaWindow.showFromLauncher() }
+            await check(title: "video to prompt") { VideoPromptWindow.showFromLauncher() }
+            print("Passed window focus, borderless window chrome, Escape dismissal, and reopening checks.")
             NSApp.terminate(nil)
         }
     }

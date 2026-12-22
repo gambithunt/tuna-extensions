@@ -7,8 +7,20 @@ import AppKit
             PortsWindow.showFromLauncher()
         } else if args.contains("--connection") {
             ConnectionWindow.showFromLauncher()
+        } else if args.contains("--lan") {
+            ConnectionWindow.showFromLauncher(tab: .devices)
+        } else if args.contains("--hogs") {
+            HogsWindow.showFromLauncher()
+        } else if args.contains("--storage") {
+            StorageWindow.showFromLauncher()
+        } else if args.contains("--cleanup") {
+            StorageWindow.showFromLauncher(.cleanup)
+        } else if args.contains("--media") {
+            MediaWindow.showFromLauncher(path: CommandLine.arguments.last.flatMap { $0.hasPrefix("/") ? $0 : nil })
+        } else if args.isEmpty || args.contains("--video-prompt") {
+            VideoPromptWindow.showFromLauncher(video: CommandLine.arguments.last.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil })
         } else {
-            fputs("Use --ports or --connection.\n", stderr)
+            fputs("Use --ports, --connection, --lan, --hogs, --storage, --cleanup, --media or --video-prompt [/path/to/clip].\n", stderr)
             NSApp.terminate(nil)
         }
     }
