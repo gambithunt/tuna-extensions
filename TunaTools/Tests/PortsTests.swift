@@ -1,5 +1,20 @@
 import Foundation
 
+/// Asks macOS for an unused port, so a server left running elsewhere can't fail the test.
+private func freePort() -> Int {
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    precondition(descriptor >= 0)
+    defer { close(descriptor) }
+    var address = sockaddr_in(), length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    let bound = withUnsafeMutablePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, length) == 0 && getsockname(descriptor, $0, &length) == 0 }
+    }
+    precondition(bound)
+    return Int(UInt16(bigEndian: address.sin_port))
+}
+
 @main
 struct PortsTests {
     static func main() async {
@@ -68,9 +83,10 @@ struct PortsTests {
         check(newIDs(previous: [oldSocket], current: [oldSocket, newSocket]) == [newSocket.id], "new socket diff identifies only additions")
         check(newIDs(previous: [], current: [newSocket]) == [newSocket.id], "empty previous snapshot identifies current sockets")
 
+        let port = freePort()
         let fixture = Process()
         fixture.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        fixture.arguments = ["-m", "http.server", "38765", "--bind", "127.0.0.1"]
+        fixture.arguments = ["-m", "http.server", String(port), "--bind", "127.0.0.1"]
         fixture.standardOutput = Pipe(); fixture.standardError = Pipe()
         do { try fixture.run() } catch { fatalError("Cannot launch fixture: \(error)") }
         func terminateFixture() {
@@ -89,12 +105,12 @@ struct PortsTests {
         for _ in 0..<20 {
             try? await Task.sleep(for: .milliseconds(100))
             let sockets = try? await PortsDiscovery.sockets()
-            discovered = sockets?.first(where: { $0.pid == fixture.processIdentifier && $0.port == 38765 })
+            discovered = sockets?.first(where: { $0.pid == fixture.processIdentifier && $0.port == port })
             if discovered != nil { break }
         }
         guard let target = discovered else { fail("FAIL: controlled HTTP fixture was not discovered") }
         check(target.pid == fixture.processIdentifier, "discovery identifies exact fixture PID")
-        check(target.endpoint == "http://127.0.0.1:38765", "fixture endpoint")
+        check(target.endpoint == "http://127.0.0.1:\(port)", "fixture endpoint")
         let wrongIdentity = PortsSocket(id: target.id, port: target.port, address: target.address, processName: target.processName, pid: target.pid, uid: target.uid, executable: target.executable, startTime: "0:0", parentPID: target.parentPID)
         do { try await PortsSafety.stop(wrongIdentity); fail("FAIL: wrong identity was accepted") } catch { checks += 1 }
         let gone = PortsSocket(id: target.id, port: 1, address: target.address, processName: target.processName, pid: target.pid, uid: target.uid, executable: target.executable, startTime: target.startTime, parentPID: target.parentPID)
