@@ -7,16 +7,32 @@ enum GlassChromeMetrics {
     static var outerRadius: CGFloat { innerRadius + ring }
 }
 
-/// The shared frosted-glass window chrome: a frosted outer glass ring with the
-/// same even 12pt margin on every side, wrapped concentrically around the
-/// frosted inner panel used by speedtest, ports and connection.
+/// The even band between the outer and inner outlines. It leaves the middle
+/// empty so the clear glass never sits behind the frosted panel.
+struct GlassRing: Shape {
+    func path(in rect: CGRect) -> Path {
+        let outer = RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous).path(in: rect)
+        let inner = RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous)
+            .path(in: rect.insetBy(dx: GlassChromeMetrics.ring, dy: GlassChromeMetrics.ring))
+        return outer.subtracting(inner)
+    }
+}
+
+/// The shared window chrome for every extension window: a lightly shaded
+/// clear Liquid Glass ring with the same even margin on every side, wrapped concentrically around
+/// a slightly darkened frosted panel that keeps the content readable.
 struct GlassChrome<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
+
+    /// Enough shade to tie the rim to the panel and the dark window outline, while the desktop still bends through it.
+    private var ringTint: Color { .black.opacity(colorScheme == .dark ? 0.3 : 0.1) }
+    private var panelTint: Color { .black.opacity(colorScheme == .dark ? 0.28 : 0.06) }
 
     var body: some View {
         GlassEffectContainer(spacing: 16) {
@@ -27,15 +43,17 @@ struct GlassChrome<Content: View>: View {
                             .fill(Color(nsColor: .windowBackgroundColor))
                     }
                 }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous))
-                .padding(GlassChromeMetrics.ring)
-                .background {
-                    if reduceTransparency {
-                        RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous)
-                            .fill(Color(nsColor: .windowBackgroundColor))
-                    }
-                }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous))
+                .glassEffect(.regular.tint(panelTint), in: RoundedRectangle(cornerRadius: GlassChromeMetrics.innerRadius, style: .continuous))
+        }
+        .padding(GlassChromeMetrics.ring)
+        .background {
+            // Outside the container, so the ring's glass can't merge with the panel's.
+            if reduceTransparency {
+                RoundedRectangle(cornerRadius: GlassChromeMetrics.outerRadius, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                Color.clear.glassEffect(.clear.tint(ringTint), in: GlassRing())
+            }
         }
     }
 }
