@@ -22,13 +22,14 @@ To compare the same engine in Terminal:
 /usr/bin/networkQuality -s -v -M 20
 ```
 
-**Ookla** is optional. Install the official Speedtest CLI from
-<https://www.speedtest.net/apps/cli>, run `speedtest` in Terminal to review its
-terms, then choose Ookla in the window. The extension checks
+**Ookla** is optional. Choose it in the window and follow the setup card: with
+Homebrew it opens Terminal to install the official Speedtest CLI, otherwise it
+links to <https://www.speedtest.net/apps/cli>. Run `speedtest` once in Terminal
+to review Ookla's terms. The extension checks
 `/opt/homebrew/bin/speedtest` and `/usr/local/bin/speedtest`. For another location,
 use the info button and **Choose Ookla executable…**. This expects the official
 Ookla CLI with JSON progress support, not the Python `speedtest-cli` package.
-The extension does not download Ookla or accept its agreements for you.
+The extension never accepts Ookla's agreements for you.
 
 Tests transfer real data. The engines use different servers and methods, so their
 results may differ. Run them one at a time.

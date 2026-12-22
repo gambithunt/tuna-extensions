@@ -1,79 +1,194 @@
 # Tuna extensions
 
-Personal extensions for [Tuna](https://github.com/tunaformac/Tuna), a macOS launcher.
+Fast, keyboard-first Mac tools that open from [Tuna](https://tunaformac.com).
+Type a command, press Return, and get a native window. Press Escape and it's gone.
 
-## Extensions
+![The connection window](docs/images/connection.png)
 
-| Extension | Folder | Tuna commands | What it does |
-| --- | --- | --- | --- |
-| TunaTools | `TunaTools/` | `ports`, `connection` | **ports** lists TCP listening sockets and lets you open, copy, or stop a verified development process. **connection** shows a live snapshot of active interfaces, public IP, default route/gateway, DNS, and bounded gateway/internet ping checks. |
-| SpeedTest | `SpeedTest/` | `speedtest` | Native Liquid Glass speed test window. Uses Apple's `networkQuality` engine by default, with optional Ookla CLI support; **Tab** switches engine and restarts a running test, and **Escape** closes the window. |
+*Every screenshot here uses made-up sample data.*
 
-Each extension has its own README with details on behavior, permissions, and
-testing.
+## What you get
 
-## Requirements
+There are two extensions. Install either one, or both.
+
+**TunaTools**
+
+| Type this | To do this |
+| --- | --- |
+| `ports` | See what's listening on your Mac, open it, or stop a dev server |
+| `connection` | Check your IP addresses, router, DNS and ping |
+| `lan` | Find devices on your network and connect to them |
+| `hogs` | See which apps use the most memory and CPU, and quit them |
+| `storage` | See your drives, test their speed and eject them |
+| `cleanup` | Clear developer files that can be rebuilt |
+| `media` | Inspect a video or audio file, or make a proxy from it |
+
+It also adds two actions to files you select in Tuna: **Inspect Media** for video
+and audio, and **video to prompt**, which turns a narrated screen recording into a
+transcript and screenshots for an AI agent. Video to prompt runs offline.
+
+**SpeedTest**
+
+| Type this | To do this |
+| --- | --- |
+| `speedtest` | Test your internet speed with Apple's engine, or Ookla's if you install it |
+
+## Install with an AI agent
+
+Paste this into Claude Code, Codex, or any agent that can run commands on your Mac:
+
+```text
+Install the Tuna extensions from https://github.com/gambithunt/tuna-extensions on this Mac.
+
+1. Check the requirements: macOS 26 or later, Tuna 0.118 or later in /Applications,
+   and Xcode. TunaTools also needs CMake. Tell me what is missing and ask before
+   installing anything.
+2. Ask me whether I want TunaTools, SpeedTest, or both.
+3. Clone the repo into a folder I choose. If it is already there, update it without
+   discarding local changes.
+4. Read README.md and the build and install scripts. Tell me briefly what the
+   extensions can access, delete or stop, and wait for my OK.
+5. Build what I chose:
+   - TunaTools: cd TunaTools && ./build.sh
+   - SpeedTest: cd SpeedTest && ./build.sh
+   The first TunaTools build compiles FFmpeg and whisper.cpp, so let it finish.
+6. If the build and its tests pass, install without restarting Tuna:
+   - TunaTools: ./installer --no-restart
+   - SpeedTest: "./Install Tuna Extension.command" --no-restart
+7. Ask me before restarting Tuna. Then tell me to approve the extension if Tuna asks,
+   and to try "ports" or "speedtest".
+
+Do not use sudo, change security settings, or run the cleanup tool. If a step fails,
+show me the error instead of working around it.
+```
+
+## Install it yourself
+
+You need:
 
 - macOS 26 or later
 - Tuna 0.118 or later
-- TunaKit 1.25 or later (pinned and fetched by `scripts/fetch-tunakit.sh`)
+- Xcode
+- CMake, for TunaTools only: `brew install cmake`
+- ffmpeg, only if you want `media`: `brew install ffmpeg`
 
-## New Mac setup
+Get the code:
 
 ```sh
-git clone https://github.com/gambithunt/tuna-extensions.git ~/Documents/code/tuna-extensions
-cd ~/Documents/code/tuna-extensions
-scripts/fetch-tunakit.sh
+git clone https://github.com/gambithunt/tuna-extensions.git
+cd tuna-extensions
 ```
 
-`scripts/fetch-tunakit.sh` downloads the pinned TunaKit 1.25.0 xcframework,
-verifies its SHA-256, and unpacks it to `sdk/TunaKit.xcframework`. It is a no-op
-when the SDK is already present. Set `TUNAKIT_ZIP=/path/to/TunaKit.zip` to use a
-local archive instead of downloading.
-
-Then build, test, and install an extension:
+Install TunaTools:
 
 ```sh
-# TunaTools
 cd TunaTools
 ./build.sh
-./test-ports.sh
-./test-connection.sh
-./installer --no-restart   # verify, back up, install; does not restart Tuna
-./installer                # install and restart Tuna
+./installer
+```
 
-# SpeedTest
-cd ../SpeedTest
+Install SpeedTest, starting again from the `tuna-extensions` folder:
+
+```sh
+cd SpeedTest
 ./build.sh
-bash test-window.sh        # sample-data window checks; no network test
-bash test-live.sh          # opt-in; uses real network data
-open "Install Tuna Extension.command"   # or double-click it
+"./Install Tuna Extension.command"
 ```
 
-SpeedTest installs through `Install Tuna Extension.command` (double-click in
-Finder or run it); pass `--no-restart` to install without restarting Tuna.
-`SpeedTest/test-live.sh` is opt-in and transfers real network data; `build.sh`
-and `test-window.sh` do not run a live speed test.
+The installers restart Tuna. Add `--no-restart` to do that yourself later. If Tuna
+asks whether to trust the extension, approve it, then type `ports` or `speedtest`.
 
-Build output goes to `.build/` at the repo root and each extension's `Dist/`;
-both are ignored by git. `TunaTools/build.sh` uses
-`../sdk/TunaKit.xcframework/macos-arm64_x86_64` and `../.build/TunaTools` by
-default, overridable with `TUNAKIT_FRAMEWORK_DIR` and `TUNATOOLS_BUILD_DIR`.
-`SpeedTest/build.sh` uses the same SDK and `../.build/SpeedTest`, overridable
-with `TUNAKIT_FRAMEWORK_DIR` and `SPEEDTEST_BUILD_DIR`. If the SDK is missing,
-both builds run `../scripts/fetch-tunakit.sh` first.
+The first TunaTools build takes a while: it downloads and compiles FFmpeg and
+whisper.cpp, and downloads a speech model. Later builds reuse them.
 
-## Where Tuna loads dev extensions
+**To update**, run `git pull`, then build and install again.
 
-Tuna loads development extensions from:
+**To uninstall**, quit Tuna, delete the extension's `.framework` from
+`~/Library/Application Support/Tuna/ExtensionsDev`, and reopen Tuna.
 
+## A closer look
+
+Each window shows its own shortcuts along the bottom.
+
+### ports
+
+Your newest servers come first. Press Return to open one in the browser, ⌘C to copy
+its address, or ⌘⌫ to stop it. It only stops development programs you own.
+
+![The ports window](docs/images/ports.png)
+
+### lan
+
+Use ← and → to choose what to do with a device, then press Return.
+
+![The devices list](docs/images/lan.png)
+
+### hogs
+
+Press Tab to switch between memory and CPU, and → to see an app's processes.
+
+![The hogs window](docs/images/hogs.png)
+
+### storage and cleanup
+
+Press T to test a drive and see which video formats it can keep up with. Press Tab
+to switch to cleanup.
+
+![The storage window](docs/images/storage.png)
+
+![The cleanup window](docs/images/cleanup.png)
+
+### speedtest
+
+Press Tab to switch between Apple and Ookla.
+
+![The speedtest window](docs/images/speedtest.png)
+
+The [TunaTools](TunaTools/README.md) and [SpeedTest](SpeedTest/README.md) guides
+cover every shortcut and limit.
+
+## Before you install
+
+Extensions run inside Tuna with your permissions, so look through the source first.
+
+- **cleanup deletes permanently**, not to the Trash. It always asks first. It looks for
+  projects only in `~/Documents/code`, so if yours are elsewhere it won't find their
+  `node_modules` and `.build` folders.
+- **ports** and **hogs** can stop running programs.
+- **storage** speed tests write a temporary file of up to 4 GB, then remove it.
+
+## Privacy
+
+There are no accounts and no analytics. These tools use the network:
+
+- **connection** asks `api.ipify.org` for your public IP, pings your router and
+  `1.1.1.1`, and looks up `example.com`.
+- **lan** contacts addresses on your local network and listens for devices that
+  announce themselves. It remembers their hardware addresses on your Mac only.
+- **speedtest** transfers data with Apple's or Ookla's servers, under their terms.
+
+## For developers
+
+`build.sh` runs each extension's tests. These run separately:
+
+```sh
+TunaTools/test-window.sh       # opens every window; needs an unlocked Mac
+SpeedTest/test-window.sh       # the same for speedtest, with sample data
+SpeedTest/test-live.sh         # a real speed test; uses data
+scripts/screenshots/take.sh    # retakes these screenshots with sample data
 ```
-~/Library/Application Support/Tuna/ExtensionsDev
-```
 
-`TunaTools/installer` copies the built extension framework there and keeps
-backups under `~/Library/Application Support/Tuna/ExtensionsBackups`.
-`SpeedTest/Install Tuna Extension.command` installs `SpeedTestExtension.framework`
-there, keeps timestamped backups alongside it, and restarts Tuna unless run with
-`--no-restart`. Installing or restarting Tuna is never required to build or run
-the tests.
+`scripts/fetch-tunakit.sh` downloads TunaKit 1.25.0 to `sdk/` and checks its SHA-256.
+The builds run it when needed; set `TUNAKIT_ZIP` to use a local copy. Build output goes
+to `.build/` and each extension's `Dist/`, which git ignores. To change those locations,
+set `TUNAKIT_FRAMEWORK_DIR`, `TUNATOOLS_BUILD_DIR` or `SPEEDTEST_BUILD_DIR`.
+
+The installers check the signature, back up the version you have, and copy the new one
+to `~/Library/Application Support/Tuna/ExtensionsDev`.
+
+## License
+
+[MIT](LICENSE). This is an unofficial project, not made by Tuna.
+
+TunaKit is proprietary and downloaded separately. The TunaTools build bundles FFmpeg
+(LGPL 2.1) and whisper.cpp (MIT), and copies their licenses into the extension.
