@@ -9,7 +9,7 @@ Type a command, press Return, and get a native window. Press Escape and it's gon
 
 ## What you get
 
-There are two extensions. Install either one, or both.
+There are two extensions and a skin. Install any of them.
 
 **TunaTools**
 
@@ -33,6 +33,13 @@ transcript and screenshots for an AI agent. Video to prompt runs offline.
 | --- | --- |
 | `speedtest` | Test your internet speed with Apple's engine, or Ookla's if you install it |
 
+**Liquid Glass skin**
+
+A glass theme for Tuna's own window, with animated auroras. It needs Tuna Pro. See
+the [skin's guide](GlassSkin/README.md) for its settings.
+
+![The Liquid Glass skin](docs/images/glass-skin.png)
+
 ## Install with an AI agent
 
 Paste this into Claude Code, Codex, or any agent that can run commands on your Mac:
@@ -41,9 +48,10 @@ Paste this into Claude Code, Codex, or any agent that can run commands on your M
 Install the Tuna extensions from https://github.com/gambithunt/tuna-extensions on this Mac.
 
 1. Check the requirements: macOS 26 or later, Tuna 0.118 or later in /Applications,
-   and Xcode. TunaTools also needs CMake. Tell me what is missing and ask before
+   and Xcode. TunaTools also needs CMake. The Liquid Glass skin needs Tuna 0.121
+   or later and Tuna Pro. Tell me what is missing and ask before
    installing anything.
-2. Ask me whether I want TunaTools, SpeedTest, or both.
+2. Ask me which I want: TunaTools, SpeedTest, the Liquid Glass skin, or a mix.
 3. Clone the repo into a folder I choose. If it is already there, update it without
    discarding local changes.
 4. Read README.md and the build and install scripts. Tell me briefly what the
@@ -51,12 +59,15 @@ Install the Tuna extensions from https://github.com/gambithunt/tuna-extensions o
 5. Build what I chose:
    - TunaTools: cd TunaTools && ./build.sh
    - SpeedTest: cd SpeedTest && ./build.sh
+   - Liquid Glass skin: cd GlassSkin && ./build.sh
    The first TunaTools build compiles FFmpeg and whisper.cpp, so let it finish.
 6. If the build and its tests pass, install without restarting Tuna:
    - TunaTools: ./installer --no-restart
    - SpeedTest: "./Install Tuna Extension.command" --no-restart
+   - Liquid Glass skin: ./install.sh --no-restart
 7. Ask me before restarting Tuna. Then tell me to approve the extension if Tuna asks,
-   and to try "ports" or "speedtest".
+   and to try "ports" or "speedtest". For the skin, tell me to choose "Liquid Glass"
+   in Tuna's theme settings.
 
 Do not use sudo, change security settings, or run the cleanup tool. If a step fails,
 show me the error instead of working around it.
@@ -69,6 +80,7 @@ You need:
 - macOS 26 or later
 - Tuna 0.118 or later
 - Xcode
+- Tuna Pro and Tuna 0.121 or later, for the Liquid Glass skin only
 - CMake, for TunaTools only: `brew install cmake`
 - ffmpeg, only if you want `media`: `brew install ffmpeg`
 
@@ -94,6 +106,16 @@ cd SpeedTest
 ./build.sh
 "./Install Tuna Extension.command"
 ```
+
+Install the Liquid Glass skin, again from the `tuna-extensions` folder:
+
+```sh
+cd GlassSkin
+./build.sh
+./install.sh
+```
+
+Then choose **Liquid Glass** in Tuna's theme settings.
 
 The installers restart Tuna. Add `--no-restart` to do that yourself later. If Tuna
 asks whether to trust the extension, approve it, then type `ports` or `speedtest`.
