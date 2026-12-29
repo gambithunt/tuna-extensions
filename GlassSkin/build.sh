@@ -7,10 +7,17 @@ SDK="$ROOT/../sdk/TunaKit.xcframework/macos-arm64_x86_64"
 FRAMEWORK="$ROOT/Dist/GlassSkin.framework"
 [[ -d "$SDK/TunaKit.framework/Modules" ]] || "$ROOT/../scripts/fetch-tunakit.sh"
 mkdir -p "$BUILD" "$FRAMEWORK/Versions/A/Resources"
-FLAGS=(-swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$BUILD/module-cache" -F "$SDK" -framework TunaKit)
-xcrun swiftc "${FLAGS[@]}" -O -emit-library -module-name GlassSkin \
-  -Xlinker -install_name -Xlinker '@rpath/GlassSkin.framework/Versions/A/GlassSkin' \
-  "$ROOT"/Sources/*.swift -o "$FRAMEWORK/Versions/A/GlassSkin"
+ARCHS="${GLASSSKIN_ARCHS:-$(uname -m)}"
+SHARED=(-swift-version 5 -module-cache-path "$BUILD/module-cache" -F "$SDK" -framework TunaKit)
+FLAGS=(-target "$(uname -m)-apple-macosx26.0" "${SHARED[@]}")
+SLICES=()
+for ARCH in $ARCHS; do
+  xcrun swiftc -target "$ARCH-apple-macosx26.0" "${SHARED[@]}" -O -emit-library -module-name GlassSkin \
+    -Xlinker -install_name -Xlinker '@rpath/GlassSkin.framework/Versions/A/GlassSkin' \
+    "$ROOT"/Sources/*.swift -o "$BUILD/GlassSkin-$ARCH"
+  SLICES+=("$BUILD/GlassSkin-$ARCH")
+done
+lipo -create "${SLICES[@]}" -output "$FRAMEWORK/Versions/A/GlassSkin"
 cp "$ROOT/Info.plist" "$FRAMEWORK/Versions/A/Resources/Info.plist"
 ln -sfn A "$FRAMEWORK/Versions/Current"
 ln -sfn Versions/Current/GlassSkin "$FRAMEWORK/GlassSkin"

@@ -35,8 +35,9 @@ transcript and screenshots for an AI agent. Video to prompt runs offline.
 
 **Liquid Glass skin**
 
-A glass theme for Tuna's own window, with animated auroras. It needs Tuna Pro. See
-the [skin's guide](GlassSkin/README.md) for its settings.
+A glass theme for Tuna's own window, with animated auroras. It needs Tuna Pro, but not
+Xcode: **[download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg)** and open the installer. See the
+[skin's guide](GlassSkin/README.md) for its settings.
 
 ![The Liquid Glass skin](docs/images/glass-skin.png)
 
@@ -49,7 +50,7 @@ Install the Tuna extensions from https://github.com/gambithunt/tuna-extensions o
 
 1. Check the requirements: macOS 26 or later, Tuna 0.118 or later in /Applications,
    and Xcode. TunaTools also needs CMake. The Liquid Glass skin needs Tuna 0.121
-   or later and Tuna Pro. Tell me what is missing and ask before
+   or later and Tuna Pro, but not Xcode. Tell me what is missing and ask before
    installing anything.
 2. Ask me which I want: TunaTools, SpeedTest, the Liquid Glass skin, or a mix.
 3. Clone the repo into a folder I choose. If it is already there, update it without
@@ -59,12 +60,12 @@ Install the Tuna extensions from https://github.com/gambithunt/tuna-extensions o
 5. Build what I chose:
    - TunaTools: cd TunaTools && ./build.sh
    - SpeedTest: cd SpeedTest && ./build.sh
-   - Liquid Glass skin: cd GlassSkin && ./build.sh
    The first TunaTools build compiles FFmpeg and whisper.cpp, so let it finish.
 6. If the build and its tests pass, install without restarting Tuna:
    - TunaTools: ./installer --no-restart
    - SpeedTest: "./Install Tuna Extension.command" --no-restart
-   - Liquid Glass skin: ./install.sh --no-restart
+   For the Liquid Glass skin, follow the agent steps in GlassSkin/README.md instead:
+   it is a signed download, so there is nothing to build.
 7. Ask me before restarting Tuna. Then tell me to approve the extension if Tuna asks,
    and to try "ports" or "speedtest". For the skin, tell me to choose "Liquid Glass"
    in Tuna's theme settings.
@@ -79,7 +80,7 @@ You need:
 
 - macOS 26 or later
 - Tuna 0.118 or later
-- Xcode
+- Xcode, except for the Liquid Glass skin
 - Tuna Pro and Tuna 0.121 or later, for the Liquid Glass skin only
 - CMake, for TunaTools only: `brew install cmake`
 - ffmpeg, only if you want `media`: `brew install ffmpeg`
@@ -107,15 +108,9 @@ cd SpeedTest
 "./Install Tuna Extension.command"
 ```
 
-Install the Liquid Glass skin, again from the `tuna-extensions` folder:
-
-```sh
-cd GlassSkin
-./build.sh
-./install.sh
-```
-
-Then choose **Liquid Glass** in Tuna's theme settings.
+For the Liquid Glass skin, [download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg), open
+the installer, then choose **Liquid Glass** in Tuna's theme settings. To build it
+instead, see the [skin's guide](GlassSkin/README.md#build-it-yourself).
 
 The installers restart Tuna. Add `--no-restart` to do that yourself later. If Tuna
 asks whether to trust the extension, approve it, then type `ports` or `speedtest`.
@@ -123,7 +118,8 @@ asks whether to trust the extension, approve it, then type `ports` or `speedtest
 The first TunaTools build takes a while: it downloads and compiles FFmpeg and
 whisper.cpp, and downloads a speech model. Later builds reuse them.
 
-**To update**, run `git pull`, then build and install again.
+**To update** the extensions, run `git pull`, then build and install again. For the skin,
+download the newer version and open its installer.
 
 **To uninstall**, quit Tuna, delete the extension's `.framework` from
 `~/Library/Application Support/Tuna/ExtensionsDev`, and reopen Tuna.
@@ -205,7 +201,7 @@ The builds run it when needed; set `TUNAKIT_ZIP` to use a local copy. Build outp
 to `.build/` and each extension's `Dist/`, which git ignores. To change those locations,
 set `TUNAKIT_FRAMEWORK_DIR`, `TUNATOOLS_BUILD_DIR` or `SPEEDTEST_BUILD_DIR`.
 
-The installers check the signature, back up the version you have, and copy the new one
+The extension installers check the signature, back up the version you have, and copy the new one
 to `~/Library/Application Support/Tuna/ExtensionsDev`.
 
 ## License
