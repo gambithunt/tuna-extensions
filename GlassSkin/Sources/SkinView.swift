@@ -13,7 +13,8 @@ struct SkinView<Model: ThemeModel>: View {
         let motion = settings.animations && scene.animationsEnabled && !reduceMotion
         let look = Look(style: style, accent: settings.accent, shade: settings.shade, darkness: settings.darkness, liquid: settings.liquid, motion: motion)
         let tiles = SkinLayout.panes(of: scene)
-        let trayWidth = SkinLayout.trayWidth(tiles: CGFloat(max(tiles.count, 2)), style: style)
+        // Every panel below the tray keeps the width of the normal two-tile tray.
+        let panelWidth = SkinLayout.trayWidth(tiles: 2, style: style)
         VStack(spacing: style.panelGap) {
             ThemeActivationContentView(activationViewState: scene.activationViewState, comboModeThemeStyle: scene.comboModeThemeStyle) {
                 Tray(look: look, count: tiles.count, active: tiles.firstIndex { $0.isActive } ?? 0) { index in
@@ -29,10 +30,10 @@ struct SkinView<Model: ThemeModel>: View {
 
             if let cheatsheet = scene.comboCheatsheet {
                 ThemeComboCheatsheetContentView(scene: cheatsheet)
-                    .frame(width: 506, height: style.panelHeight)
+                    .frame(width: panelWidth, height: style.panelHeight)
                     .modifier(PanelGlass(look: look))
             } else {
-                results(scene, look: look, trayWidth: trayWidth)
+                results(scene, look: look, width: panelWidth)
             }
         }
         .animation(look.spring, value: scene.resultsVisible)
@@ -43,11 +44,9 @@ struct SkinView<Model: ThemeModel>: View {
     }
 
     /// The rows keep their full height and the glass grows down over them, so text is revealed, not squashed.
-    @ViewBuilder private func results(_ scene: ThemeScene, look: Look, trayWidth: CGFloat) -> some View {
+    @ViewBuilder private func results(_ scene: ThemeScene, look: Look, width: CGFloat) -> some View {
         let open = scene.resultsVisible && scene.results != nil
-        if let shown = closing.update(scene.results, open: open) {
-            // Grids and previews need more room than a list.
-            let width = shown.viewStyle == .list ? trayWidth : max(trayWidth, 506)
+        if let shown = closing.update(scene.results, open: open, width: width - Look.panelInset * 2) {
             ResultsView(scene: shown, actions: model.actions, style: look.resultsStyle(width: width))
                 .frame(width: width, height: look.style.panelHeight)
                 .frame(height: open ? look.style.panelHeight : 0, alignment: .top)
@@ -76,10 +75,24 @@ struct SkinView<Model: ThemeModel>: View {
 /// Keeps the last results on screen while the panel closes over them.
 @MainActor private final class LastResults {
     private var scene: ThemeResultsScene?
-    func update(_ new: ThemeResultsScene?, open: Bool) -> ThemeResultsScene? {
-        if let new { scene = new }
+    func update(_ new: ThemeResultsScene?, open: Bool, width: CGFloat) -> ThemeResultsScene? {
+        if var new {
+            new.gridConfiguration = new.gridConfiguration.fitting(width: width)
+            scene = new
+        }
         if !open { scene?.moreMenuRequest = nil }
         return scene
+    }
+}
+
+private extension CatalogGridConfiguration {
+    /// Shrinks the cells until every column fits. The column count stays, because Tuna's arrow keys rely on it.
+    func fitting(width: CGFloat) -> CatalogGridConfiguration {
+        let count = CGFloat(max(columns, 1))
+        let cell = ((width - padding * 2 - spacing * (count - 1)) / count).rounded(.down)
+        guard cell > 0, cell < minimumCellSize else { return self }
+        return CatalogGridConfiguration(columns: columns, minimumCellSize: cell, maximumCellSize: cell,
+                                        spacing: spacing, padding: padding, cellPadding: min(cellPadding, 3))
     }
 }
 
@@ -91,10 +104,11 @@ struct Look {
     let darkness: TileDarkness
     let liquid: Liquid
     let motion: Bool
+    static let panelInset: CGFloat = 6
     var spring: Animation? { motion ? .spring(response: style.duration, dampingFraction: style.animationDamping) : nil }
 
     func resultsStyle(width: CGFloat) -> ResultsViewStyle {
-        let inset: CGFloat = 6
+        let inset = Self.panelInset
         let rowPadding: CGFloat = 3
         let fill = accent.row
         let row = ResultRowStyle(
