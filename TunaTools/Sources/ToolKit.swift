@@ -308,8 +308,7 @@ struct ToolConfirm: View {
 
 extension View {
     func toolRow(selected: Bool, radius: CGFloat = 13) -> some View {
-        background(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(selected ? Color.accentColor.opacity(0.6) : .clear, lineWidth: 1))
+        background(selected ? .glassSelection : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: radius))
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }

@@ -47,7 +47,7 @@ struct SkinView<Model: ThemeModel>: View {
     @ViewBuilder private func results(_ scene: ThemeScene, look: Look, width: CGFloat) -> some View {
         let open = scene.resultsVisible && scene.results != nil
         if let shown = closing.update(scene.results, open: open, width: width - Look.panelInset * 2) {
-            ResultsView(scene: shown, actions: model.actions, style: look.resultsStyle(width: width))
+            ResultsView(scene: shown, actions: model.actions, style: look.resultsStyle)
                 .frame(width: width, height: look.style.panelHeight)
                 .frame(height: open ? look.style.panelHeight : 0, alignment: .top)
                 .modifier(PanelGlass(look: look))
@@ -107,24 +107,15 @@ struct Look {
     static let panelInset: CGFloat = 6
     var spring: Animation? { motion ? .spring(response: style.duration, dampingFraction: style.animationDamping) : nil }
 
-    func resultsStyle(width: CGFloat) -> ResultsViewStyle {
+    var resultsStyle: ResultsViewStyle {
         let inset = Self.panelInset
-        let rowPadding: CGFloat = 3
-        let fill = accent.row
         let row = ResultRowStyle(
-            contentPadding: rowPadding, cornerRadius: 8,
-            // The skin paints its own selection, so aurora highlights can use their colours here too.
-            selectionHighlight: ResultSelectionHighlight(tint: .clear, border: .clear, borderWidth: 0, style: .fill),
+            contentPadding: 3, cornerRadius: 8,
+            // Tuna's own highlight, because its clipboard and grid layouts ignore row decorations.
+            selectionHighlight: ResultSelectionHighlight(tint: SkinStyle.selection, border: .clear, borderWidth: 0, style: .fill),
             fonts: ResultRowFonts(title: .system(size: style.titleSize, weight: .semibold), titleHighlight: .system(size: style.titleSize, weight: .bold), detail: .system(size: style.secondarySize)),
-            leadingDecoration: { context in
-                AnyView(Color.clear.frame(width: 0, height: 0).background(alignment: .leading) {
-                    if context.isSelected {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill)
-                            .frame(width: width - inset * 2, height: style.row)
-                            .offset(x: -rowPadding)
-                    }
-                })
-            })
+            // Empty, but it keeps the small gap before the icon.
+            leadingDecoration: { _ in AnyView(Color.clear.frame(width: 0, height: 0)) })
         return ResultsViewStyle(headerPadding: EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12),
                                 contentPadding: EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset), rowStyle: row)
     }

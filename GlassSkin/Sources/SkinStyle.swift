@@ -8,10 +8,6 @@ struct Accent {
     let strength: Double
     var aurora: Aurora.Kind?
     func tile(_ darkness: TileDarkness) -> Color { color.opacity(aurora == nil ? strength : strength * darkness.scale) }
-    var row: AnyShapeStyle {
-        if aurora == nil { return AnyShapeStyle(color.opacity(strength * 0.8)) }
-        return AnyShapeStyle(LinearGradient(colors: AuroraStyle.wheel.dropLast().map { Color(nsColor: $0).opacity(0.15) }, startPoint: .leading, endPoint: .trailing))
-    }
     static let all: [Accent] = [
         .init(name: "Blue", color: .blue, glow: .cyan, strength: 0.25),
         .init(name: "Ice", color: Color(red: 0.55, green: 0.85, blue: 1), glow: .white, strength: 0.24),
@@ -140,6 +136,8 @@ enum Shade: String, CaseIterable {
 
 struct SkinStyle {
     enum Glass { case current, clear, frosted }
+    /// Darkens the selected row. Matches `glassSelection` in Shared/GlassChrome.swift.
+    static let selection = Color.black.opacity(0.26)
     let tile: CGFloat
     let gap: CGFloat
     let pad: CGFloat
