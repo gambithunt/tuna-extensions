@@ -47,7 +47,7 @@ struct SkinView<Model: ThemeModel>: View {
     @ViewBuilder private func results(_ scene: ThemeScene, look: Look, width: CGFloat) -> some View {
         let open = scene.resultsVisible && scene.results != nil
         if let shown = closing.update(scene.results, open: open, width: width - Look.panelInset * 2) {
-            ResultsView(scene: shown, actions: model.actions, style: look.resultsStyle(width: width))
+            ResultsView(scene: shown, actions: model.actions, style: look.resultsStyle(width: width, count: shown.items.count))
                 .frame(width: width, height: look.style.panelHeight)
                 .frame(height: open ? look.style.panelHeight : 0, alignment: .top)
                 .modifier(PanelGlass(look: look))
@@ -107,8 +107,12 @@ struct Look {
     static let panelInset: CGFloat = 6
     var spring: Animation? { motion ? .spring(response: style.duration, dampingFraction: style.animationDamping) : nil }
 
-    func resultsStyle(width: CGFloat) -> ResultsViewStyle {
+    func resultsStyle(width: CGFloat, count: Int) -> ResultsViewStyle {
         let inset = Self.panelInset
+        // When macOS always shows scroll bars, one takes width from a list that scrolls. Without this the
+        // selected row runs under it and loses its rounded end.
+        let scrolls = CGFloat(count) * style.row > style.panelHeight - style.headerHeight - inset * 2
+        let scrollBar = scrolls && NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
         let rowPadding: CGFloat = 3
         let fill = accent.row
         let row = ResultRowStyle(
@@ -120,7 +124,7 @@ struct Look {
                 AnyView(Color.clear.frame(width: 0, height: 0).background(alignment: .leading) {
                     if context.isSelected {
                         RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill)
-                            .frame(width: width - inset * 2, height: style.row)
+                            .frame(width: width - inset * 2 - scrollBar, height: style.row)
                             .offset(x: -rowPadding)
                     }
                 })
