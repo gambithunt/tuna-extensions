@@ -723,11 +723,7 @@ public struct ConnectionView: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(isSelected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(isSelected ? Color.accentColor.opacity(0.9) : .clear, lineWidth: 1.5)
+                .fill(isSelected ? .glassSelection : Color.primary.opacity(0.045))
         )
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture { model.selectRow(check) }

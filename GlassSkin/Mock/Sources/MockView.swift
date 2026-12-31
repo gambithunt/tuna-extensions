@@ -113,7 +113,7 @@ struct MockView: View {
                                 Spacer()
                             }
                             .frame(height: s.row).padding(.horizontal, 12)
-                            .background(state.selection == i ? (s.glass == .current ? AnyShapeStyle(Color.blue.opacity(0.2)) : state.accent.row) : AnyShapeStyle(.clear))
+                            .background(state.selection == i ? (s.glass == .current ? Color.blue.opacity(0.2) : SkinStyle.selection) : .clear)
                             .id(i)
                         }
                     }

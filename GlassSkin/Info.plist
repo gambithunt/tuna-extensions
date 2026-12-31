@@ -63,7 +63,7 @@
 				<key>Default</key>
 				<string>Aurora Waves</string>
 				<key>Description</key>
-				<string>Colour of the active tile and the selected result.</string>
+				<string>Colour of the active tile.</string>
 				<key>Options</key>
 				<array>
 					<dict>

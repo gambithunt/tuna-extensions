@@ -19,7 +19,7 @@ import TunaKit
         show(.idle)
     }
 
-    enum Step: String, CaseIterable { case idle, typed, results, second, action, target, editing, dictation, combo, grid, status }
+    enum Step: String, CaseIterable { case idle, typed, results, second, action, target, editing, dictation, combo, grid, clipboard, status }
 
     func show(_ step: Step) {
         var active = SearchObjectRole.subject
@@ -33,8 +33,8 @@ import TunaKit
         case .idle: filled = false
         case .action: active = .action
         case .target: active = .target; roles.append(.target)
-        case .results, .second, .grid:
-            scene.results = ThemeResultsScene(role: .subject, query: "no", items: Self.rows.map { ThemeResultScene(result: $0, detailText: "Open • just now") }, selectedResultID: Self.rows[step == .second ? 2 : 0].id, moreMenuRequest: nil, showingHistory: false, isLoading: false, viewStyle: step == .grid ? .grid : .list, canCycleSortMode: true, resultsSortMode: .score, canToggleSearchMatchMode: true, searchMatchMode: .fuzzy)
+        case .results, .second, .grid, .clipboard:
+            scene.results = ThemeResultsScene(role: .subject, query: "no", items: Self.rows.map { ThemeResultScene(result: $0, detailText: "Open • just now") }, selectedResultID: Self.rows[step == .second || step == .clipboard ? 2 : 0].id, moreMenuRequest: nil, showingHistory: false, isLoading: false, viewStyle: step == .grid ? .grid : step == .clipboard ? .masterDetail : .list, canCycleSortMode: true, resultsSortMode: .score, canToggleSearchMatchMode: true, searchMatchMode: .fuzzy)
         case .dictation:
             scene.activationViewState = .dictation(.listening(level: 0.6, prompt: "Listening", committedText: "", tentativeText: "", postTranscribeAction: .stageInTuna))
         case .combo:

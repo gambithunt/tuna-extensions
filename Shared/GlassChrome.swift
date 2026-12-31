@@ -36,6 +36,8 @@ struct GlassChrome<Content: View>: View {
 extension ShapeStyle where Self == Color {
     static var glassSecondary: Color { glassInk(dark: 0.82, light: 0.64) }
     static var glassTertiary: Color { glassInk(dark: 0.68, light: 0.54) }
+    /// Darkens the selected row in every list. The Tuna skin uses the same value.
+    static var glassSelection: Color { .black.opacity(0.26) }
 
     private static func glassInk(dark: CGFloat, light: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
