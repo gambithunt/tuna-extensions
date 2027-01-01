@@ -152,7 +152,7 @@ final class AuroraView: NSView {
     /// See-through layers with a fine bright edge, each scrolling by exactly one wavelength so it loops unseen.
     private func buildWaves(pixel: CGFloat?) {
         let side = bounds.width
-        for wave in AuroraStyle.waves {
+        for (index, wave) in AuroraStyle.waves.enumerated() {
             let holder = CALayer()
             holder.bounds = bounds
             holder.anchorPoint = CGPoint(x: 0.5, y: 0)
@@ -167,7 +167,7 @@ final class AuroraView: NSView {
             scroller.bounds = CGRect(origin: .zero, size: area.size)
             scroller.position = area.origin
             scroller.contentsScale = AuroraStyle.waveScale
-            scroller.contents = waveImage(wave, length: length, area: area, pixel: pixel)
+            scroller.contents = waveImage(index, length: length, area: area, pixel: pixel)
             holder.addSublayer(scroller)
 
             let scroll = CAKeyframeAnimation(keyPath: "position.x")
@@ -186,16 +186,35 @@ final class AuroraView: NSView {
         }
     }
 
+    private struct WaveKey: Hashable {
+        let index: Int
+        let side: CGFloat
+        let pixel: CGFloat?
+    }
+
+    /// Finished wave pictures. Tuna replaces the whole tray for dictation and combos, and each new tray
+    /// needs the same five pictures again.
+    private static var waveImages: [WaveKey: CGImage] = [:]
+
     /// Draws a wave once, so only a finished picture moves. Each column fades down from its own height,
     /// which keeps the colour equally strong under peaks and dips.
-    private func waveImage(_ wave: AuroraStyle.Wave, length: CGFloat, area: CGRect, pixel: CGFloat?) -> CGImage? {
+    private func waveImage(_ index: Int, length: CGFloat, area: CGRect, pixel: CGFloat?) -> CGImage? {
+        let key = WaveKey(index: index, side: bounds.width, pixel: pixel)
+        if let image = Self.waveImages[key] { return image }
+        // Only one size is on screen at a time, so older sizes can go.
+        Self.waveImages = Self.waveImages.filter { $0.key.side == key.side }
+        let image = drawWave(AuroraStyle.waves[index], length: length, area: area, pixel: pixel)
+        Self.waveImages[key] = image
+        return image
+    }
+
+    private func drawWave(_ wave: AuroraStyle.Wave, length: CGFloat, area: CGRect, pixel: CGFloat?) -> CGImage? {
         let side = bounds.width
         let scale = AuroraStyle.waveScale
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: Int(area.width * scale), height: Int(area.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+              let context = CGContext(data: nil, width: Int(area.width * scale), height: Int(area.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let color = wave.color.usingColorSpace(.sRGB), let data = context.data
         else { return nil }
-        context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: -area.minX, y: -area.minY)
 
         func height(_ x: CGFloat) -> CGFloat {
             let turn = 2 * CGFloat.pi * x / length
@@ -205,28 +224,43 @@ final class AuroraView: NSView {
         }
         let depth = side * AuroraStyle.waveFade
         func strength(_ below: CGFloat) -> CGFloat {
-            let left = max(0, 1 - below / depth)
-            return AuroraStyle.waveFloor + (AuroraStyle.waveFill - AuroraStyle.waveFloor) * pow(left, 1.3)
+            guard below < depth else { return AuroraStyle.waveFloor }
+            return AuroraStyle.waveFloor + (AuroraStyle.waveFill - AuroraStyle.waveFloor) * pow(1 - below / depth, 1.3)
         }
+        /// One finished pixel, in the context's premultiplied RGBA order.
+        func shade(_ alpha: CGFloat) -> UInt32 {
+            func byte(_ value: CGFloat) -> UInt32 { UInt32((value * 255).rounded()) }
+            return (byte(color.redComponent * alpha) | byte(color.greenComponent * alpha) << 8 | byte(color.blueComponent * alpha) << 16 | byte(alpha) << 24).littleEndian
+        }
+        let floor = shade(AuroraStyle.waveFloor)
 
-        let row = pixel ?? 1 / scale
-        let column = pixel ?? 1 / scale
+        // Writes the fade straight into the bitmap. Filling it cell by cell with Core Graphics held up
+        // Tuna for about 0.2 seconds each time the tray appeared.
+        let pixels = data.bindMemory(to: UInt32.self, capacity: context.bytesPerRow / 4 * context.height)
+        let stride = context.bytesPerRow / 4
+        let cell = pixel ?? 1 / scale
+        let block = Int(cell * scale)
         let surface = CGMutablePath()
-        context.setShouldAntialias(false)
-        for step in 0..<Int(area.width / column) {
-            let x = area.minX + CGFloat(step) * column
+        for step in 0..<Int(area.width / cell) {
+            let x = area.minX + CGFloat(step) * cell
             let top = height(x)
             if step == 0 { surface.move(to: CGPoint(x: x, y: top)) } else { surface.addLine(to: CGPoint(x: x, y: top)) }
-            if pixel != nil { surface.addLine(to: CGPoint(x: x + column, y: top)) }
+            if pixel != nil { surface.addLine(to: CGPoint(x: x + cell, y: top)) }
+            let columns = (step * block)..<min((step + 1) * block, context.width)
             // Rows sit on a fixed grid, so neighbouring columns never overlap or leave gaps.
-            var y = (top / row).rounded() * row
+            var y = (top / cell).rounded() * cell
             while y > area.minY {
-                context.setFillColor(wave.color.withAlphaComponent(strength(max(0, top - y))).cgColor)
-                context.fill(CGRect(x: x, y: y - row, width: column, height: row))
-                y -= row
+                let below = max(0, top - y)
+                let value = below < depth ? shade(strength(below)) : floor
+                let firstRow = context.height - Int(((y - area.minY) * scale).rounded())
+                for row in max(firstRow, 0)..<max(min(firstRow + block, context.height), 0) {
+                    for column in columns { pixels[row * stride + column] = value }
+                }
+                y -= cell
             }
         }
-        context.setShouldAntialias(true)
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -area.minX, y: -area.minY)
         context.addPath(surface)
         context.setStrokeColor((wave.color.blended(withFraction: 0.35, of: .white) ?? wave.color).withAlphaComponent(AuroraStyle.waveEdge).cgColor)
         context.setLineWidth(pixel == nil ? 1 : 1.5)
