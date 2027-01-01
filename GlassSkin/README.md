@@ -8,7 +8,7 @@ A see-through glass theme for the [Tuna](https://tunaformac.com) launcher window
 
 ## Install
 
-**[Download Liquid Glass Skin 0.1.0](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg)**, open it, and double-click **Install Liquid Glass Skin**. When Tuna restarts, choose **Liquid Glass** in its theme settings. If Tuna asks whether to trust the extension, approve it.
+**[Download Liquid Glass Skin 0.1.1](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.1/Liquid-Glass-Skin-0.1.1.dmg)**, open it, and double-click **Install Liquid Glass Skin**. When Tuna restarts, choose **Liquid Glass** in its theme settings. If Tuna asks whether to trust the extension, approve it.
 
 You need:
 
@@ -33,7 +33,7 @@ https://github.com/gambithunt/tuna-extensions/blob/main/GlassSkin/README.md
 1. Check for macOS 26 or later and Tuna 0.121 or later in /Applications. Ask me whether
    I have Tuna Pro: without it Tuna can't use this skin, so stop.
 2. Download this into a new temporary folder:
-   https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg
+   https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.1/Liquid-Glass-Skin-0.1.1.dmg
 3. Mount it with hdiutil attach -nobrowse -readonly. Run spctl --assess --type execute
    --verbose=2 on "Install Liquid Glass Skin.app" inside it. If it doesn't say
    "accepted" and "Notarized Developer ID", stop and tell me.

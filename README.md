@@ -36,7 +36,7 @@ transcript and screenshots for an AI agent. Video to prompt runs offline.
 **Liquid Glass skin**
 
 A glass theme for Tuna's own window, with animated auroras. It needs Tuna Pro, but not
-Xcode: **[download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg)** and open the installer. See the
+Xcode: **[download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.1/Liquid-Glass-Skin-0.1.1.dmg)** and open the installer. See the
 [skin's guide](GlassSkin/README.md) for its settings.
 
 ![The Liquid Glass skin](docs/images/glass-skin.png)
@@ -108,7 +108,7 @@ cd SpeedTest
 "./Install Tuna Extension.command"
 ```
 
-For the Liquid Glass skin, [download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.0/Liquid-Glass-Skin-0.1.0.dmg), open
+For the Liquid Glass skin, [download it](https://github.com/gambithunt/tuna-extensions/releases/download/glass-skin-v0.1.1/Liquid-Glass-Skin-0.1.1.dmg), open
 the installer, then choose **Liquid Glass** in Tuna's theme settings. To build it
 instead, see the [skin's guide](GlassSkin/README.md#build-it-yourself).
 
